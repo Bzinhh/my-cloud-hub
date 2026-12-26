@@ -1,6 +1,6 @@
 // MỌI THÔNG SỐ HAY ĐỔI NẰM Ở ĐÂY
 window.CONFIG = {
-  CLIENT_ID: "",            // OAuth Client ID (điền ở Bước 2)
+  CLIENT_ID: "891999694675-2kbfb9rcalbc661gmd5flple9cdp3vta.apps.googleusercontent.com",
   ROOT_FOLDER_ID: "",       // ID thư mục gốc trên Drive
   ROOT_NAME: "My Cloud Hub", // để trống ROOT_FOLDER_ID thì app tự tìm/tạo thư mục tên này
   ALLOWED_EMAIL: "",        // chỉ cho Gmail này dùng (để trống: ai đăng nhập cũng chỉ thấy Drive của họ)
