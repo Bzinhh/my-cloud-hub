@@ -1,0 +1,216 @@
+// KẾT NỐI GOOGLE DRIVE. Chỉ bật khi config.js có CLIENT_ID; nếu không, app dùng dữ liệu mẫu (store.js).
+(function () {
+  const C = window.CONFIG;
+  if (!C.CLIENT_ID) return;
+
+  const API = "https://www.googleapis.com/drive/v3", UP = "https://www.googleapis.com/upload/drive/v3";
+  const FOLDER = "application/vnd.google-apps.folder";
+  const FIELDS = "id,name,mimeType,parents,createdTime,modifiedTime,size,thumbnailLink,webViewLink,appProperties,imageMediaMetadata(width,height,rotation)";
+  const CACHE = "mch-drive-cache", SESSION = "mch-token";
+  let token = null, rootId = C.ROOT_FOLDER_ID || "", items = [], pageToken = null, loadedAt = 0, tokenClient;
+
+  const read = (s, k) => { try { return JSON.parse(s.getItem(k)); } catch (e) { return null; } };
+  const write = (s, k, v) => { try { s.setItem(k, JSON.stringify(v)); } catch (e) {} };
+  const saveCache = () => write(localStorage, CACHE, items.map(({ url, content, ...f }) => f));
+
+  const gis = () => new Promise((ok, fail) => {
+    if (window.google?.accounts?.oauth2) return ok();
+    const s = document.createElement("script");
+    s.src = "https://accounts.google.com/gsi/client"; s.onload = ok;
+    s.onerror = () => { s.remove(); fail(new Error("Không tải được thư viện đăng nhập Google")); };
+    document.head.append(s);
+  });
+
+  const expired = () => { token = null; try { sessionStorage.removeItem(SESSION); } catch (e) {} dispatchEvent(new Event("auth-expired")); };
+
+  async function call(url, opt = {}) {
+    if (!token || Date.now() > token.exp) { expired(); throw new Error("Phiên đăng nhập đã hết, hãy đăng nhập lại"); }
+    const r = await fetch(url, { ...opt, headers: { Authorization: "Bearer " + token.value, ...opt.headers } });
+    if (r.status === 401) { expired(); throw new Error("Phiên đăng nhập đã hết, hãy đăng nhập lại"); }
+    if (!r.ok) throw new Error((await r.json().catch(() => null))?.error?.message || "Drive báo lỗi " + r.status);
+    return r;
+  }
+  const json = async (url, opt) => (await call(url, opt)).json();
+  const sendJson = (url, method, body) => json(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const qs = o => new URLSearchParams(o).toString();
+  const pid = p => p === "root" ? rootId : p;
+
+  async function list(q) {
+    let out = [], next = "";
+    do {
+      const r = await json(`${API}/files?${qs({ q, pageSize: 1000, fields: `nextPageToken,files(${FIELDS})`, ...(next && { pageToken: next }) })}`);
+      out = out.concat(r.files); next = r.nextPageToken;
+    } while (next);
+    return out;
+  }
+
+  function map(x, parent) {
+    const folder = x.mimeType === FOLDER, m = x.imageMediaMetadata, turned = m && m.rotation % 2 === 1;
+    return {
+      id: x.id, name: x.name, parent, folder, mime: folder ? "folder" : x.mimeType,
+      created: Date.parse(x.createdTime), modified: x.modifiedTime, size: +x.size || 0,
+      tags: (x.appProperties?.tags || "").split(",").filter(Boolean), device: x.appProperties?.device || "",
+      url: x.thumbnailLink ? x.thumbnailLink.replace(/=s\d+$/, "=s600") : "", link: x.webViewLink,
+      w: m && (turned ? m.height : m.width), h: m && (turned ? m.width : m.height)
+    };
+  }
+
+  async function findRoot() {
+    if (rootId) return;
+    const name = C.ROOT_NAME.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+    const found = await list(`name='${name}' and mimeType='${FOLDER}' and 'root' in parents and trashed=false`);
+    rootId = found[0]?.id || (await sendJson(`${API}/files`, "POST", { name: C.ROOT_NAME, mimeType: FOLDER })).id;
+  }
+
+  // Đọc cả cây thư mục bên dưới thư mục gốc, mỗi lượt hỏi tối đa 30 thư mục
+  async function loadTree() {
+    const start = (await json(`${API}/changes/startPageToken`)).startPageToken;
+    const old = new Map(items.map(f => [f.id, f]));
+    const out = []; let queue = [rootId];
+    while (queue.length) {
+      const batch = queue.splice(0, 30), inBatch = new Set(batch);
+      for (const x of await list(`(${batch.map(id => `'${id}' in parents`).join(" or ")}) and trashed=false`)) {
+        const p = x.parents.find(i => inBatch.has(i));
+        const f = map(x, p === rootId ? "root" : p);
+        const prev = old.get(f.id);
+        if (prev?.content != null && prev.modified === f.modified) f.content = prev.content;
+        out.push(f);
+        if (f.folder) queue.push(f.id);
+      }
+    }
+    items = out; pageToken = start; loadedAt = Date.now(); saveCache();
+    await previews();
+  }
+
+  const isText = f => /\.(txt|md)$/i.test(f.name);
+  async function content(f) {
+    if (f.content == null) f.content = await (await call(`${API}/files/${f.id}?alt=media`)).text();
+    return f.content;
+  }
+  async function previews() {
+    const todo = items.filter(f => isText(f) && f.content == null && f.size < 200000).sort((a, b) => b.created - a.created).slice(0, 60);
+    await Promise.all(Array.from({ length: 6 }, async () => { while (todo.length) await content(todo.pop()).catch(() => {}); }));
+  }
+
+  const get = id => items.find(f => f.id === id);
+  const add = x => { const f = map(x, x.parents[0] === rootId ? "root" : x.parents[0]); items.push(f); saveCache(); return f; };
+  async function patch(id, body, params = {}) {
+    const x = await sendJson(`${API}/files/${id}?${qs({ fields: FIELDS, ...params })}`, "PATCH", body);
+    const f = get(id), fresh = map(x, f.parent);
+    Object.assign(f, fresh, { url: fresh.url || f.url, content: f.content }); saveCache();
+    return f;
+  }
+  // Tải lên kiểu resumable: dùng được cho cả file lớn
+  async function send(meta, blob) {
+    const r = await call(`${UP}/files?uploadType=resumable&fields=${encodeURIComponent(FIELDS)}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json; charset=UTF-8", "X-Upload-Content-Type": blob.type || "application/octet-stream" },
+      body: JSON.stringify(meta)
+    });
+    return json(r.headers.get("Location"), { method: "PUT", body: blob });
+  }
+
+  window.Store = {
+    mode: "drive",
+    all: () => items,
+    get,
+    hasSession() {
+      const t = read(sessionStorage, SESSION);
+      if (t && Date.now() < t.exp) { token = t; return true; }
+      return false;
+    },
+    prepare: () => gis(),
+    // Phải gọi trực tiếp từ cú bấm nút để trình duyệt không chặn cửa sổ Google
+    async login() {
+      await gis();
+      await new Promise((ok, fail) => {
+        tokenClient = google.accounts.oauth2.initTokenClient({
+          client_id: C.CLIENT_ID,
+          scope: "https://www.googleapis.com/auth/drive",
+          hint: C.ALLOWED_EMAIL || undefined,
+          callback: r => {
+            if (r.error) return fail(new Error("Google từ chối: " + r.error));
+            if (!google.accounts.oauth2.hasGrantedAllScopes(r, "https://www.googleapis.com/auth/drive")) return fail(new Error("Bạn chưa tích quyền truy cập Drive"));
+            token = { value: r.access_token, exp: Date.now() + (r.expires_in - 60) * 1000 };
+            write(sessionStorage, SESSION, token); ok();
+          },
+          error_callback: () => fail(new Error("Cửa sổ đăng nhập bị đóng hoặc bị chặn"))
+        });
+        tokenClient.requestAccessToken();
+      });
+    },
+    async init() {
+      const { user } = await json(`${API}/about?fields=user(emailAddress,displayName)`);
+      if (C.ALLOWED_EMAIL && user.emailAddress.toLowerCase() !== C.ALLOWED_EMAIL.toLowerCase()) {
+        this.logout(); throw new Error("Tài khoản này không được phép dùng kho");
+      }
+      this.user = user;
+      // bản lưu tạm chỉ dùng lại cho đúng tài khoản và thư mục
+      const owner = user.emailAddress + "|" + C.ROOT_FOLDER_ID;
+      if (read(localStorage, CACHE + "-owner") !== owner) { items = []; write(localStorage, CACHE + "-owner", owner); }
+      else items = read(localStorage, CACHE) || [];
+      await findRoot(); await loadTree();
+    },
+    logout() {
+      if (token) window.google?.accounts.oauth2.revoke(token.value, () => {});
+      token = null; items = [];
+      try { sessionStorage.removeItem(SESSION); localStorage.removeItem(CACHE); localStorage.removeItem(CACHE + "-owner"); } catch (e) {}
+    },
+    // trả về true nếu Drive có gì mới. Link ảnh thu nhỏ hết hạn nên 30 phút nạp lại một lần.
+    async refresh(force) {
+      if (!force && Date.now() - loadedAt < 18e5) {
+        let next = pageToken, changed = false;
+        while (next) {
+          const r = await json(`${API}/changes?${qs({ pageToken: next, pageSize: 100, fields: "nextPageToken,newStartPageToken,changes(fileId)" })}`);
+          changed = changed || r.changes.length > 0;
+          if (r.newStartPageToken && !changed) pageToken = r.newStartPageToken;
+          next = r.nextPageToken;
+        }
+        if (!changed) return false;
+      }
+      await loadTree(); return true;
+    },
+    loadContent: id => content(get(id)),
+    async createText(parent, name, text) {
+      const f = add(await send({ name, mimeType: "text/plain", parents: [pid(parent)], appProperties: { device: Device.get() } }, new Blob([text], { type: "text/plain" })));
+      f.content = text;
+    },
+    async updateText(id, text) {
+      const x = await json(`${UP}/files/${id}?uploadType=media&fields=${encodeURIComponent(FIELDS)}`, { method: "PATCH", headers: { "Content-Type": "text/plain; charset=UTF-8" }, body: text });
+      Object.assign(get(id), { content: text, size: +x.size, modified: x.modifiedTime }); saveCache();
+    },
+    async upload(parent, file) {
+      add(await send({ name: file.name, mimeType: file.type || undefined, parents: [pid(parent)], appProperties: { device: Device.get() } }, file));
+    },
+    async createFolder(parent, name) {
+      add(await sendJson(`${API}/files?fields=${encodeURIComponent(FIELDS)}`, "POST", { name, mimeType: FOLDER, parents: [pid(parent)] }));
+    },
+    async rename(id, name) { await patch(id, { name }); },
+    async move(ids, parent) {
+      for (const id of ids) {
+        const f = get(id);
+        if (id === parent || f.parent === parent) continue;
+        await patch(id, {}, { addParents: pid(parent), removeParents: pid(f.parent) });
+        f.parent = parent; saveCache();
+      }
+    },
+    // Chuyển vào Thùng rác (khôi phục được trong 30 ngày)
+    async remove(ids) {
+      for (const id of ids) {
+        await sendJson(`${API}/files/${id}`, "PATCH", { trashed: true });
+        const gone = new Set([id]);
+        for (let n = 0; n !== gone.size;) { n = gone.size; items.forEach(f => gone.has(f.parent) && gone.add(f.id)); }
+        items = items.filter(f => !gone.has(f.id)); saveCache();
+      }
+    },
+    async setTags(id, tags) {
+      const value = tags.join(",");
+      if (new TextEncoder().encode("tags" + value).length > 124) throw new Error("Quá nhiều tag cho một file");
+      await patch(id, { appProperties: { tags: value } });
+    },
+    async blob(id) {
+      if (get(id).mime.startsWith("application/vnd.google-apps")) throw new Error("File Google Docs/Sheets chỉ mở được trên Drive");
+      return (await call(`${API}/files/${id}?alt=media`)).blob();
+    }
+  };
+})();
