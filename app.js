@@ -7,6 +7,7 @@
 
   const st = { fq: "", from: "all", tab: pref("tab", "feed"), dir: "root", type: "all", sel: new Set(), shown: [] };
 
+  const TAGS = [...new Set([...C.TAGS, "tam"])]; // #tam: tự dọn sau 7 ngày
   // ---------- tiện ích ----------
   const isImg = f => f.mime.startsWith("image/");
   const isTxt = f => /\.(txt|md)$/i.test(f.name);
@@ -14,6 +15,10 @@
   const size = n => n >= 1073741824 ? (n / 1073741824).toFixed(2) + " GB" : n < 1024 ? n + " B" : n < 1048576 ? (n / 1024).toFixed(0) + " KB" : (n / 1048576).toFixed(1) + " MB";
   const when = t => new Date(t).toLocaleString("vi-VN", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit", year: "numeric" });
   const files = () => S.all().filter(f => !f.folder);
+  // đổi link trong chữ thành link bấm được (chỉ http/https)
+  const linkify = text => String(text).split(/(https?:\/\/[^\s<>"']+)/).map((part, i) => i % 2
+    ? `<a href="${esc(part.replace(/[.,;:)\]]+$/, ""))}" target="_blank" rel="noopener noreferrer">${esc(part.replace(/[.,;:)\]]+$/, ""))}</a>${esc(part.slice(part.replace(/[.,;:)\]]+$/, "").length))}`
+    : esc(part)).join("");
   const path = id => { const out = []; for (let f = S.get(id); f; f = S.get(f.parent)) out.unshift(f); return out; };
   const pathText = id => [C.ROOT_NAME, ...path(id).map(f => f.name)].join(" / ");
   const folders = (parent = "root", depth = 0) => S.all().filter(f => f.folder && f.parent === parent)
@@ -64,11 +69,12 @@
   // ---------- hộp thoại ----------
   function ask(title, body, ok = "Lưu", danger) {
     const m = $("#modal");
+    m.onclick = null;
     m.innerHTML = `<form method="dialog"><h3>${esc(title)}</h3>${body}<div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn" value="no" formnovalidate>Hủy</button><button class="btn ${danger ? "danger" : "primary"}" value="ok">${ok}</button></div></form>`;
     m.returnValue = ""; m.showModal();
     // nút đầu tiên là Hủy, nên Enter trong ô nhập phải được chuyển sang nút đồng ý
     m.querySelector("input[type=text]")?.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); m.close("ok"); } });
-    return new Promise(res => m.onclose = () => res(m.returnValue === "ok" ? m : null));
+    return new Promise(res => m.onclose = () => { if (!m.open) res(m.returnValue === "ok" ? m : null); }); // bỏ qua sự kiện đóng đến muộn của bảng trước
   }
   const askName = async (title, val = "") => {
     const m = await ask(title, `<input type="text" id="nm" value="${esc(val)}" style="width:100%" aria-label="Tên">`);
@@ -124,12 +130,16 @@
       return `${head}<article class="msg ${side(f)}" data-id="${f.id}">
         <div class="from"><b>${side(f) === "other" ? "drive" : side(f)}@hub</b>:~$<span>${new Date(f.created).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })}</span></div>
         <div class="name">cat ${esc(f.name)}</div>
-        ${isTxt(f) ? `<pre>${esc(f.content ?? "Bấm Mở để đọc nội dung")}</pre>` : isImg(f) && f.url ? `<img loading="lazy" src="${esc(f.url)}" alt="${esc(f.name)}" referrerpolicy="no-referrer" data-act="open">` : `<div class="hint">${size(f.size)}</div>`}
+        ${isTxt(f) ? `<pre>${linkify(f.content ?? "Bấm Mở để đọc nội dung")}</pre>` : isImg(f) && f.url ? `<img loading="lazy" src="${esc(f.url)}" alt="${esc(f.name)}" referrerpolicy="no-referrer" data-act="open">` : `<div class="hint">${size(f.size)}</div>`}
         ${tagsHtml(f)}
         <div class="row"><span class="hint where">${esc(S.get(f.parent)?.name || C.ROOT_NAME)}</span>
-        ${isTxt(f) ? `<button class="btn" data-act="copy">Copy</button>` : ""}<button class="btn" data-act="open">Mở</button></div></article>`;
+        <button class="btn" data-act="pin" aria-pressed="${!!f.pin}">${f.pin ? "Bỏ ghim" : "Ghim"}</button>${isTxt(f) ? `<button class="btn" data-act="copy">Copy</button>` : ""}<button class="btn" data-act="open">Mở</button></div></article>`;
     }).join("") || `<p class="empty">${q ? "Không tìm thấy gì khớp." : "Chưa có gì ở đây. Gõ ghi chú ở ô bên dưới."}</p>`;
     box.scrollTop = stuck ? box.scrollHeight : pos;
+    const pins = files().filter(f => f.pin).sort((a, b) => a.created - b.created);
+    st.pins = pins;
+    $("#pins").hidden = !pins.length;
+    $("#pins").innerHTML = pins.length ? `<span class="cap">Đã ghim</span>` + pins.map(f => `<span data-id="${f.id}"><button class="btn" data-act="openpin">${esc(f.name)}</button></span>`).join("") : "";
   }
 
   function renderTree() {
@@ -140,7 +150,7 @@
     $("#crumbs").innerHTML = [{ id: "root", name: C.ROOT_NAME }, ...path(st.dir)].map(f => `<button class="link" data-dir="${f.id}">${esc(f.name)}</button>`).join(" / ")
       + (st.dir !== "root" ? ` <button class="link" id="rndir">Đổi tên</button><button class="link" id="rmdir">Xóa thư mục</button>` : "");
     const cur = $("#tag").value;
-    const tags = [...new Set([...C.TAGS, ...files().flatMap(f => f.tags)])];
+    const tags = [...new Set([...TAGS, ...files().flatMap(f => f.tags)])];
     $("#tag").innerHTML = `<option value="">Mọi tag</option>` + tags.map(t => `<option value="${esc(t)}">#${esc(t)}</option>`).join("");
     $("#tag").value = cur;
     $("#types").innerHTML = [["all", "Tất cả"], ["img", "Ảnh"], ["txt", ".txt / .md"], ["other", "Khác"]]
@@ -182,6 +192,22 @@
   // ---------- xem / sửa ----------
   let list = [], at = 0, dirty = false;
   const v = () => $("#viewer");
+  const kind = f => /\.pdf$/i.test(f.name) || f.mime === "application/pdf" ? "pdf" : f.mime.startsWith("video/") ? "video" : f.mime.startsWith("audio/") ? "audio" : "";
+  let previewUrl = "";
+  async function preview(f) {
+    if (S.mode !== "drive") return toast("Xem trước chỉ chạy khi đã nối Drive");
+    if (f.size > 200 * 1048576) return toast("File lớn quá, hãy bấm Mở trên Drive");
+    const box = $("#preview"); box.textContent = "Đang tải để xem…";
+    try {
+      const raw = await S.blob(f.id), k = kind(f);
+      if (!box.isConnected) return;
+      URL.revokeObjectURL(previewUrl);
+      previewUrl = URL.createObjectURL(k === "pdf" ? new Blob([raw], { type: "application/pdf" }) : raw);
+      box.innerHTML = k === "pdf" ? `<iframe src="${previewUrl}" title="PDF"></iframe><p class="hint">Điện thoại không hiện được thì bấm Mở trên Drive.</p>` : `<${k} src="${previewUrl}" controls></${k}>`;
+    } catch (e) { box.textContent = "Không xem được: " + e.message; }
+  }
+  v_close();
+  function v_close() { $("#viewer").addEventListener("close", () => { $("#viewer").querySelectorAll("video,audio").forEach(m => m.pause()); }); }
   async function show(i) {
     at = (i + list.length) % list.length; dirty = false;
     const f = S.get(list[at]);
@@ -190,9 +216,12 @@
     const overlays = [...v().children].filter(x => x.id === "toast" || x.id === "gate");
     v().innerHTML = `<div class="row"><strong class="name" style="margin-right:auto">${esc(f.name)}</strong><button class="btn" data-v="prev" aria-label="File trước">‹</button><span class="hint">${at + 1}/${list.length}</span><button class="btn" data-v="next" aria-label="File sau">›</button><button class="btn" data-v="close">Đóng</button></div>
       <div style="margin-top:12px">${isTxt(f) ? `<textarea id="edit" aria-label="Nội dung file" ${pending ? "disabled" : ""}>${pending ? "Đang tải nội dung…" : esc(f.content)}</textarea>` : isImg(f) && f.url ? `<img id="full" src="${esc(f.url)}" alt="${esc(f.name)}" referrerpolicy="no-referrer">` : f.link ? `<p><a class="btn" href="${esc(f.link)}" target="_blank" rel="noopener">Mở trên Drive</a></p>` : `<p class="hint">Bản dùng Drive sẽ có nút mở file này.</p>`}</div>
+      ${kind(f) ? `<div id="preview"><button class="btn primary" data-v="preview">Xem tại đây (${size(f.size)})</button></div>` : ""}
+      ${isTxt(f) && /https?:\/\//.test(f.content || "") ? `<p class="links">${(f.content.match(/https?:\/\/[^\s<>"']+/g) || []).map(linkify).join("<br>")}</p>` : ""}
+      ${f.public ? `<p class="hint">Đang chia sẻ: ai có link đều xem được.</p>` : ""}
       <dl><dt>Dung lượng</dt><dd>${size(f.size)}</dd><dt>Ngày tạo</dt><dd>${when(f.created)}</dd><dt>Đường dẫn</dt><dd>${esc(pathText(f.parent))}</dd>${f.w ? `<dt>Kích thước</dt><dd>${f.w} × ${f.h}</dd>` : ""}</dl>
-      <div class="chips">${[...new Set([...C.TAGS, ...f.tags])].map(t => `<button data-t="${esc(t)}" aria-pressed="${f.tags.includes(t)}">#${esc(t)}</button>`).join("")}<button data-v="newtag">+ tag</button></div>
-      <div class="row" style="margin-top:12px">${isTxt(f) ? `<button class="btn primary" data-v="save" ${pending ? "disabled" : ""}>Lưu đè</button><button class="btn" data-v="copy">Copy</button>` : ""}<button class="btn" data-v="rename">Đổi tên</button><button class="btn" data-v="move">Chuyển</button><button class="btn" data-v="download">Tải về</button><button class="btn danger" data-v="delete">Xóa</button></div>`;
+      <div class="chips">${[...new Set([...TAGS, ...f.tags])].map(t => `<button data-t="${esc(t)}" aria-pressed="${f.tags.includes(t)}">#${esc(t)}</button>`).join("")}<button data-v="newtag">+ tag</button></div>
+      <div class="row" style="margin-top:12px">${isTxt(f) ? `<button class="btn primary" data-v="save" ${pending ? "disabled" : ""}>Lưu đè</button><button class="btn" data-v="copy">Copy</button>` : ""}<button class="btn" data-v="pin">${f.pin ? "Bỏ ghim" : "Ghim"}</button><button class="btn" data-v="share">${f.public ? "Copy link" : "Tạo link chia sẻ"}</button>${f.public ? `<button class="btn" data-v="unshare">Tắt link</button>` : ""}<button class="btn" data-v="rename">Đổi tên</button><button class="btn" data-v="move">Chuyển</button><button class="btn" data-v="download">Tải về</button><button class="btn danger" data-v="delete">Xóa</button></div>`;
     v().append(...overlays);
     if (!v().open) v().showModal();
     const current = () => v().open && list[at] === f.id;
@@ -213,6 +242,16 @@
     const redraw = () => { const keep = dirty ? $("#edit")?.value : null; show(at); if (keep != null) { $("#edit").value = keep; dirty = true; } };
     if (tag) { await run("Đang gắn tag…", "Đã lưu tag", () => S.setTags(f.id, f.tags.includes(tag) ? f.tags.filter(x => x !== tag) : [...f.tags, tag])); redraw(); }
     else if (a === "close") leave(() => v().close());
+    else if (a === "preview") preview(f);
+    else if (a === "pin") { await run("Đang lưu…", f.pin ? "Đã bỏ ghim" : "Đã ghim", () => S.setPin(f.id, !f.pin)); redraw(); }
+    else if (a === "share") {
+      if (f.public) copy(f.link || "https://drive.google.com/file/d/" + f.id);
+      else if (await ask("Tạo link chia sẻ?", `<p>Ai có link đều xem được file này, không cần đăng nhập.</p>`, "Tạo link")) {
+        let link = "";
+        if (await run("Đang tạo link…", "Đã tạo link", async () => { link = await S.share(f.id); })) { redraw(); copy(link); }
+      }
+    }
+    else if (a === "unshare") { await run("Đang tắt link…", "Đã tắt link", () => S.unshare(f.id)); redraw(); }
     else if (a === "prev") leave(() => show(at - 1));
     else if (a === "next") leave(() => show(at + 1));
     else if (a === "copy") { if (f.content != null) copy(text); }
@@ -248,18 +287,36 @@
       return parent;
     }
     busy = true;
-    await run(`Đang chuẩn bị ${total} file…`, `Đã tải lên ${total} file`, async () => {
+    const ctl = new AbortController(), bytes = jobs.reduce((n, j) => n + (j.file?.size || 0), 0);
+    let doneBytes = 0;
+    const bar = (label, now) => {
+      const pct = bytes ? Math.min(100, Math.round((doneBytes + now) / bytes * 100)) : 0;
+      $("#prog").hidden = false; $("#progname").textContent = label; $("#progpct").textContent = pct + "%"; $("#progbar").style.width = pct + "%";
+    };
+    $("#cancel").onclick = () => ctl.abort();
+    async function go() {
       busy = true;
       try {
         while (next < jobs.length) {
+          if (ctl.signal.aborted) throw new DOMException("Đã hủy", "AbortError");
           const j = jobs[next], parent = await folderFor(j.dirs);
-          if (j.file) { toast(`Đang tải ${sent + 1}/${total}: ${j.file.name}`); await S.upload(parent, j.file); sent++; }
+          if (j.file) {
+            const label = `${sent + 1}/${total}: ${j.file.name}`;
+            bar(label, 0);
+            await S.upload(parent, j.file, { signal: ctl.signal, onProgress: n => bar(label, n) });
+            doneBytes += j.file.size; sent++;
+          }
           next++;
         }
-      } finally { busy = false; }
-    });
-    busy = false; quota = null; renderDisk(true);
-    if (st.tab === "feed") toBottom();
+        render(); toast(`Đã tải lên ${total} file`);
+      } catch (e) {
+        render();
+        toast(e.name === "AbortError" ? `Đã hủy, ${sent}/${total} file đã lên` : "Lỗi: " + e.message, e.name === "AbortError" ? null : go);
+      }
+      busy = false; $("#prog").hidden = true; quota = null; renderDisk(true);
+      if (st.tab === "feed") toBottom();
+    }
+    await go();
   }
   const upload = list => uploadJobs([...list].map(file => ({ file, dirs: (file.webkitRelativePath || "").split("/").slice(0, -1) })));
 
@@ -304,13 +361,81 @@
     try { quota = await S.quota(); drawDisk(); } catch (e) {}
   }
 
+  // ---------- công cụ ----------
+  function panel(title, html, onClick) {
+    const m = $("#modal");
+    m.onclose = null;
+    m.innerHTML = `<div class="row"><h3 style="margin:0 auto 0 0">${esc(title)}</h3><button class="btn" data-x>Đóng</button></div><div class="rows">${html}</div>`;
+    m.onclick = e => { const b = e.target.closest("button"); if (!b) return; if ("x" in b.dataset) m.close(); else onClick?.(b.dataset); };
+    if (!m.open) m.showModal();
+  }
+  const closePanel = () => { const m = $("#modal"); m.onclick = null; if (m.open) m.close(); };
+  function openTools() {
+    panel("Công cụ", `<button class="btn" data-tool="big">File chiếm chỗ nhất</button><button class="btn" data-tool="trash">Thùng rác</button>
+      <p class="hint">Gắn tag #tam cho file tạm: sau 7 ngày web tự đưa vào Thùng rác khi bạn mở web.<br>Trên PC, nhấn Ctrl+V để tải ảnh vừa chụp màn hình.</p>`,
+      d => d.tool === "big" ? openBig() : openTrash());
+  }
+  function openBig() {
+    const big = files().sort((a, b) => b.size - a.size).slice(0, 30);
+    panel("File chiếm chỗ nhất", big.map(f => `<div class="item"><span>${esc(f.name)}<small>${size(f.size)} · ${esc(pathText(f.parent))}</small></span><button class="btn" data-open="${f.id}">Mở</button><button class="btn danger" data-del="${f.id}">Xóa</button></div>`).join("") || `<p class="hint">Chưa có file.</p>`,
+      async d => {
+        closePanel();
+        if (d.open) { list = big.map(f => f.id); show(list.indexOf(d.open)); }
+        else if (d.del) { await removeIds([d.del], "“" + S.get(d.del).name + "”"); openBig(); }
+      });
+  }
+  async function openTrash() {
+    panel("Thùng rác", `<p class="hint">Đang đọc…</p>`);
+    try {
+      const gone = await S.trash();
+      panel("Thùng rác", gone.map(f => `<div class="item"><span>${esc(f.name)}${f.folder ? "/" : ""}<small>${f.folder ? "Thư mục" : size(f.size)}${f.at ? " · xóa " + when(f.at) : ""}</small></span><button class="btn" data-back="${f.id}">Khôi phục</button></div>`).join("") || `<p class="hint">Thùng rác trống.</p>`,
+        async d => { if (d.back && await run("Đang khôi phục…", "Đã khôi phục", () => S.restore(d.back))) openTrash(); });
+    } catch (e) { panel("Thùng rác", `<p class="hint">Lỗi: ${esc(e.message)}</p>`); }
+  }
+
+  // chỉ dọn file được gắn #tam đủ 7 ngày (tính từ lúc gắn tag), vào Thùng rác nên khôi phục được
+  async function sweep() {
+    const old = files().filter(f => f.tags.includes("tam") && f.tamAt && Date.now() - f.tamAt > 7 * 864e5);
+    if (old.length) await run("Đang dọn file tạm…", `Đã đưa ${old.length} file #tam vào Thùng rác`, () => S.remove(old.map(f => f.id)));
+  }
+
+  // nội dung được chia sẻ từ app khác (Android), do sw.js giữ tạm
+  async function takeShared() {
+    if (!("caches" in window)) return;
+    const cache = await caches.open("mch-share"), keys = await cache.keys();
+    if (!keys.length) return;
+    const jobs = [], texts = [];
+    for (const k of keys) {
+      const r = await cache.match(k), name = decodeURIComponent(r.headers.get("x-name") || "");
+      if (name) jobs.push({ file: new File([await r.blob()], name, { type: r.headers.get("content-type") || "" }), dirs: [] });
+      else texts.push(await r.text());
+    }
+    const names = [...jobs.map(j => j.file.name), ...texts.map(t => t.slice(0, 60))];
+    const yes = await ask("Lưu nội dung vừa chia sẻ?", `<p>${names.map(esc).join("<br>")}</p>`, "Lưu vào Drive");
+    await Promise.all(keys.map(k => cache.delete(k)));
+    if (!yes) return;
+    for (const t of texts) await run("Đang gửi…", "Đã lưu", () => S.createText($("#target").value, txtName(t), t));
+    if (jobs.length) await uploadJobs(jobs);
+  }
+  async function afterLogin() { try { await sweep(); await takeShared(); } catch (e) { toast("Lỗi: " + e.message); } }
+
+  document.addEventListener("paste", e => {
+    const data = e.clipboardData;
+    if (!ready || !gate.hidden || !data?.files.length || data.getData("text/plain") || document.querySelector("dialog[open]")) return;
+    e.preventDefault();
+    const d = new Date(), p = n => String(n).padStart(2, "0");
+    const stamp = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}_${p(d.getHours())}-${p(d.getMinutes())}-${p(d.getSeconds())}`;
+    upload([...data.files].map((f, i) => f.type.startsWith("image/") ? new File([f], `anh-dan_${stamp}${i ? "-" + i : ""}.${f.type.split("/")[1].split("+")[0]}`, { type: f.type }) : f));
+  });
+
   // ---------- giao diện ----------
-  function applyLook() { document.documentElement.style.setProperty("--tile", pref("grid", C.GRID_SIZE) + "px"); }
+  function applyLook() { document.documentElement.dataset.skin = pref("skin", "synth"); document.documentElement.style.setProperty("--tile", pref("grid", C.GRID_SIZE) + "px"); }
   function openSettings() {
-    ask("Cài đặt", `<p><label>Máy này là <select id="dv"><option value="pc" ${Device.get() === "pc" ? "selected" : ""}>PC</option><option value="phone" ${Device.get() === "phone" ? "selected" : ""}>Điện thoại</option></select></label></p>
+    ask("Cài đặt", `<p><label>Giao diện <select id="skin">${[["synth", "Synthwave"], ["terminal", "Terminal"], ["light", "Sáng"]].map(([k, l]) => `<option value="${k}" ${pref("skin", "synth") === k ? "selected" : ""}>${l}</option>`).join("")}</select></label></p><p><label>Máy này là <select id="dv"><option value="pc" ${Device.get() === "pc" ? "selected" : ""}>PC</option><option value="phone" ${Device.get() === "phone" ? "selected" : ""}>Điện thoại</option></select></label></p>
       ${S.mode === "drive" ? `<p class="hint">${esc(S.user?.emailAddress || "")}</p><button type="button" class="btn danger" id="logout">Đăng xuất</button>` : `<p class="hint">Đang dùng dữ liệu mẫu.</p>`}
       <p><label>Cỡ ô lưới <input type="range" id="gs" min="120" max="300" step="10" value="${pref("grid", C.GRID_SIZE)}"></label></p>`, "Xong");
     const m = $("#modal");
+    m.querySelector("#skin").onchange = e => { setPref("skin", e.target.value); applyLook(); };
     m.querySelector("#dv").onchange = e => Device.set(e.target.value);
     m.querySelector("#logout")?.addEventListener("click", () => { S.logout(); location.reload(); });
     m.querySelector("#gs").oninput = e => { setPref("grid", +e.target.value); applyLook(); };
@@ -335,7 +460,9 @@
     else if (el.type === "checkbox" && el.closest(".tile")) { const id = el.closest(".tile").dataset.id; el.checked ? st.sel.add(id) : st.sel.delete(id); el.closest(".tile").classList.toggle("sel", el.checked); renderBatch(); }
     else if (d.act) {
       const id = el.closest("[data-id]").dataset.id;
-      if (d.act === "copy") { const f = S.get(id); if (f.content != null) copy(f.content); else { await S.loadContent(id); renderFeed(); toast("Đã tải nội dung, bấm Copy lần nữa"); } }
+      if (d.act === "pin") { const f = S.get(id); await run("Đang lưu…", f.pin ? "Đã bỏ ghim" : "Đã ghim", () => S.setPin(id, !f.pin)); }
+      else if (d.act === "openpin") { list = st.pins.map(f => f.id); show(list.indexOf(id)); }
+      else if (d.act === "copy") { const f = S.get(id); if (f.content != null) copy(f.content); else { await S.loadContent(id); renderFeed(); toast("Đã tải nội dung, bấm Copy lần nữa"); } }
       else { list = (st.tab === "feed" ? st.feed : st.shown).map(f => f.id); show(list.indexOf(id)); }
     }
     else if (d.batch) {
@@ -347,6 +474,7 @@
     }
     else if (el.id === "refresh") run("Đang làm mới…", "Kho đã cập nhật", () => S.refresh(true)).then(ok => ok && stamp());
     else if (el.id === "settings") openSettings();
+    else if (el.id === "tools") openTools();
     else if (el.id === "selall") { st.shown.forEach(f => st.sel.add(f.id)); renderFiles(); }
     else if (el.id === "clear") { ["#q", "#tag", "#orient", "#time"].forEach(s => $(s).value = ""); $("#deep").checked = false; st.type = "all"; renderFiles(); }
     else if (el.id === "mkdir") { const n = await askName("Thư mục mới"); if (n) run("Đang tạo…", "Đã tạo thư mục", () => S.createFolder(st.dir, n)); }
@@ -415,7 +543,7 @@
   const note = msg => $("#gatemsg").textContent = msg;
   async function enter() {
     note("Đang đọc kho trên Drive…");
-    try { await S.init(); ready = true; gate.hidden = true; note(""); render(); toBottom(); stamp(); }
+    try { await S.init(); ready = true; gate.hidden = true; note(""); render(); toBottom(); stamp(); afterLogin(); }
     catch (e) { gate.hidden = false; note(e.message); }
   }
   // đã nhớ tài khoản: thử tự đăng nhập lại; nếu trình duyệt chặn cửa sổ thì chỉ cần bấm một nút
@@ -459,7 +587,7 @@
   } else {
     ready = true;
     let seen; try { seen = sessionStorage.getItem("mch-demo-ok"); } catch (e) {}
-    gate.hidden = !!seen; toBottom();
+    gate.hidden = !!seen; toBottom(); sweep();
   }
 })();
 if ("serviceWorker" in navigator && location.protocol === "https:" && document.querySelector('link[rel="manifest"]')) navigator.serviceWorker.register("sw.js");

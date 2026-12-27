@@ -39,6 +39,7 @@
   const get = id => items.find(f => f.id === id);
   const add = f => { items.push(f); save(); return f; };
 
+  const bin = [];
   window.Store = {
     mode: "demo",
     all: () => items,
@@ -47,8 +48,10 @@
     async quota() { return { used: items.reduce((n, f) => n + f.size, 0), limit: 15 * 1073741824, trash: 0 }; },
     async createText(parent, name, content) { await wait(); return add({ ...txt(uid(), name, parent, content, 0, 0), device: Device.get() }); },
     async updateText(id, content) { await wait(); Object.assign(get(id), { content, size: new Blob([content]).size }); save(); },
-    async upload(parent, file) {
+    async upload(parent, file, opt = {}) {
       await wait();
+      if (opt.signal?.aborted) throw new DOMException("Đã hủy", "AbortError");
+      opt.onProgress?.(file.size);
       const f = { id: uid(), name: file.name, parent, mime: file.type || "application/octet-stream", size: file.size, created: Date.now(), tags: [], device: Device.get() };
       if (/^text\/|\.(txt|md)$/i.test(f.mime + " " + f.name) || /\.(txt|md)$/i.test(f.name)) f.content = await file.text();
       else if (f.mime.startsWith("image/")) {
@@ -70,8 +73,14 @@
       const gone = new Set(ids);
       let grew = true;
       while (grew) { grew = false; items.forEach(f => { if (gone.has(f.parent) && !gone.has(f.id)) { gone.add(f.id); grew = true; } }); }
+      bin.push(...items.filter(f => ids.includes(f.id)).map(f => ({ root: f, all: items.filter(x => gone.has(x.id)), at: Date.now() })));
       items = items.filter(f => !gone.has(f.id)); save();
     },
-    async setTags(id, tags) { await wait(); get(id).tags = tags; save(); }
+    async setTags(id, tags) { await wait(); const f = get(id); f.tags = tags; f.tamAt = tags.includes("tam") ? f.tamAt || Date.now() : 0; save(); },
+    async setPin(id, on) { get(id).pin = on; save(); },
+    async trash() { return bin.map(b => ({ id: b.root.id, name: b.root.name, size: b.root.size, folder: !!b.root.folder, at: b.at })).reverse(); },
+    async restore(id) { const i = bin.findIndex(b => b.root.id === id); if (i >= 0) { items.push(...bin[i].all); bin.splice(i, 1); save(); } },
+    async share(id) { get(id).public = true; save(); return "https://drive.google.com/file/d/vi-du-" + id; },
+    async unshare(id) { get(id).public = false; save(); }
   };
 })();

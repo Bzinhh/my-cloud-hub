@@ -5,7 +5,7 @@ window.CONFIG = {
   ROOT_NAME: "My Cloud Hub", // để trống ROOT_FOLDER_ID thì app tự tìm/tạo thư mục tên này
   ALLOWED_EMAIL: "",        // chỉ cho Gmail này dùng (để trống: ai đăng nhập cũng chỉ thấy Drive của họ)
   POLL_SECONDS: 5,          // tự làm mới khi tab đang mở
-  TAGS: ["dep", "quan_trong", "can_xoa", "cong_viec"],
+  TAGS: ["dep", "quan_trong", "can_xoa", "cong_viec", "tam"],
   THEME: "auto",            // auto | light | dark
   ACCENT: "#1f6feb",
   ACCENTS: ["#1f6feb", "#0f8a6c", "#c2410c", "#7c3aed", "#be185d"],

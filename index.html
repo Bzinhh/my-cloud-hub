@@ -4,17 +4,17 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>My Cloud BZinh</title>
-<link rel="manifest" href="manifest.json?v=7">
+<link rel="manifest" href="manifest.json?v=8">
 <link rel="icon" href="logo.png">
 <link rel="apple-touch-icon" href="logo.png">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&display=swap">
-<link rel="stylesheet" href="style.css?v=7">
+<link rel="stylesheet" href="style.css?v=8">
 </head>
 <body>
 <!--app-->
 <div id="app">
   <header>
-    <strong class="brand"><img src="logo.png" alt="" onerror="this.hidden=true"><span>&gt;_ My Cloud BZinh</span></strong>
+    <strong class="brand"><img src="logo.png" alt="" onerror="this.hidden=true"><span>My Cloud BZinh</span></strong>
     <span class="pill" id="demo">Dữ liệu mẫu</span>
     <nav role="tablist">
       <button role="tab" data-tab="feed">stream</button>
@@ -22,6 +22,7 @@
     </nav>
     <span class="sync" id="sync"></span>
     <button class="btn" id="refresh">làm mới</button>
+    <button class="btn" id="tools">công cụ</button>
     <button class="btn" id="settings">cài đặt</button>
   </header>
   <div class="disk mobile"></div>
@@ -43,6 +44,7 @@
         <input type="search" id="fq" placeholder="grep: tìm tên hoặc nội dung" aria-label="Tìm trong dòng chảy">
       </div>
       <div class="lanes" aria-hidden="true"><b class="pc">// PC</b><b class="phone">// PHONE</b></div>
+      <div id="pins" hidden></div>
       <div id="stream"></div>
       <form id="composer">
         <textarea id="draft" rows="2" placeholder="$ gõ ghi chú, dán link… rồi bấm Gửi" aria-label="Nội dung ghi chú"></textarea>
@@ -105,12 +107,13 @@
     <p class="hint" id="gatemsg" role="status"></p>
   </div>
 </div>
+<div id="prog" hidden><div class="row"><span id="progname"></span><b id="progpct"></b><button class="btn" id="cancel">Hủy</button></div><i><u id="progbar"></u></i></div>
 <div id="toast" role="status" aria-live="polite"></div>
 <!--/app-->
-<script src="config.js?v=7"></script>
-<script src="device.js?v=7"></script>
-<script src="store.js?v=7"></script>
-<script src="drive.js?v=7"></script>
-<script src="app.js?v=7"></script>
+<script src="config.js?v=8"></script>
+<script src="device.js?v=8"></script>
+<script src="store.js?v=8"></script>
+<script src="drive.js?v=8"></script>
+<script src="app.js?v=8"></script>
 </body>
 </html>

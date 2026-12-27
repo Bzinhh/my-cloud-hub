@@ -119,3 +119,51 @@ dt{color:var(--mute)}dd{margin:0;overflow-wrap:anywhere}
 }
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 @media (max-width:700px){header{gap:6px}.brand{font-size:13px;margin-right:auto;gap:6px}.brand img{width:22px;height:22px}header .btn{padding:3px 8px;font-size:12px}}
+
+#pins{display:flex;gap:6px;align-items:center;overflow-x:auto;padding-bottom:8px;flex:none}
+#pins .cap{margin:0;white-space:nowrap;font-size:12px}
+.msg a,.links a{color:var(--pc);overflow-wrap:anywhere}
+.btn[aria-pressed=true]{color:var(--phone)}
+#preview{margin-top:10px}#preview iframe{width:100%;height:55vh;border:0;background:#fff}#preview video{width:100%;max-height:55vh}#preview audio{width:100%}
+.rows{display:grid;gap:8px;margin-top:12px}
+.item{display:flex;gap:8px;align-items:center;border-bottom:1px solid var(--line);padding-bottom:8px}
+.item>span{flex:1;min-width:0;overflow-wrap:anywhere}.item small{display:block;color:var(--mute)}
+#prog{position:fixed;left:50%;transform:translateX(-50%);bottom:max(14px,env(safe-area-inset-bottom));z-index:35;width:min(460px,calc(100% - 24px));background:var(--card);border:1px solid var(--pc);border-radius:10px;padding:10px 12px;display:grid;gap:8px;box-shadow:0 10px 30px #0009}
+#prog .row{flex-wrap:nowrap}#progname{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#prog i{height:7px;background:var(--line)}#prog u{display:block;height:100%;background:var(--pc);width:0}
+
+/* ===== Mẫu 19: Synthwave (mặc định) ===== */
+:root[data-skin=synth]{--bg:#1a1040;--card:#1e1247e6;--ink:#fff;--mute:#c3b6e6;--line:#ffffff30;--pc:#ff6ac1;--phone:#36e2ec;--ok:#ff6ac1;--bad:#ffa08f}
+[data-skin=synth] body{font-family:"Be Vietnam Pro",system-ui,sans-serif;font-size:14px;background:linear-gradient(180deg,#1a1040 0,#4a1c6b 60%,#c2497a 100%) fixed #1a1040}
+[data-skin=synth] .brand{color:#fff;font-style:italic;font-weight:700;font-size:18px;text-shadow:0 0 14px #ff6ac1}
+[data-skin=synth] header{background:#ffffff0d}
+[data-skin=synth] nav button::before,[data-skin=synth] nav button::after{content:none}
+[data-skin=synth] nav button{border-radius:99px;padding:5px 14px}
+[data-skin=synth] nav button[aria-selected=true]{background:var(--pc);color:#2a0a2a}
+[data-skin=synth] :is(.btn,.chips button,input[type=search],input[type=text],select,textarea){border-radius:10px}
+[data-skin=synth] :is(input[type=search],input[type=text],select){background:#ffffff14;border-color:var(--line)}
+[data-skin=synth] select option{background:#1a1040}
+[data-skin=synth] .btn{background:#ffffff10;border-color:var(--line)}
+[data-skin=synth] .btn.primary{background:var(--pc);border-color:var(--pc);color:#2a0a2a}
+[data-skin=synth] :is(.msg,.tile,#composer,dialog,#gate .card){border-radius:14px}
+[data-skin=synth] #composer{background:#1a1040cc;border-color:var(--line)}
+[data-skin=synth] #composer textarea{background:none}
+[data-skin=synth] dialog{background:#241552}
+[data-skin=synth] :is(.thumb,.ext){background:#ffffff0d}
+[data-skin=synth] #gate{background:#1a1040ee}
+@media (min-width:701px){
+  [data-skin=synth] main{flex-direction:column}
+  [data-skin=synth] #side{width:auto;flex-direction:row;align-items:center;gap:6px;border:0;border-bottom:1px solid var(--line);padding:8px 16px;overflow-x:auto;overflow-y:hidden;background:#ffffff08}
+  [data-skin=synth] #side .cap{display:none}
+  [data-skin=synth] #side button{width:auto;white-space:nowrap;overflow:visible}
+  [data-skin=synth] #tree{display:flex;gap:6px}
+  [data-skin=synth] #tree button{padding:2px 6px!important}
+  [data-skin=synth] #side .disk{margin:0 0 0 auto;padding:0 0 0 16px;grid-template-columns:auto 130px auto;align-items:center;white-space:nowrap}
+}
+
+/* Giao diện sáng */
+:root[data-skin=light]{--bg:#f2f3f7;--card:#fff;--ink:#171b26;--mute:#5d6778;--line:#d9dde6;--pc:#2457d6;--phone:#b4480f;--ok:#157a43;--bad:#b42318;color-scheme:light}
+[data-skin=light] .thumb{background:#eceef3}
+[data-skin=light] .btn.primary{color:#fff}
+[data-skin=light] #gate{background:#f2f3f7ee}
+@media (max-width:700px){#prog{bottom:auto;top:8px}header .btn{padding:3px 6px}}

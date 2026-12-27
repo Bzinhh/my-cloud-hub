@@ -5,7 +5,7 @@
 
   const API = "https://www.googleapis.com/drive/v3", UP = "https://www.googleapis.com/upload/drive/v3";
   const FOLDER = "application/vnd.google-apps.folder";
-  const FIELDS = "id,name,mimeType,parents,createdTime,modifiedTime,size,thumbnailLink,webViewLink,appProperties,imageMediaMetadata(width,height,rotation)";
+  const FIELDS = "id,name,mimeType,parents,createdTime,modifiedTime,size,thumbnailLink,webViewLink,appProperties,permissionIds,imageMediaMetadata(width,height,rotation)";
   const CACHE = "mch-drive-cache", SESSION = "mch-token", REMEMBER = "mch-remember";
   const DAYS = C.REMEMBER_DAYS || 15;
   let token = null, rootId = C.ROOT_FOLDER_ID || "", items = [], pageToken = null, loadedAt = 0, tokenClient;
@@ -51,6 +51,7 @@
       id: x.id, name: x.name, parent, folder, mime: folder ? "folder" : x.mimeType,
       created: Date.parse(x.createdTime), modified: x.modifiedTime, size: +x.size || 0,
       tags: (x.appProperties?.tags || "").split(",").filter(Boolean), device: x.appProperties?.device || "",
+      pin: x.appProperties?.pin === "1", tamAt: +x.appProperties?.tamAt || 0, public: !!x.permissionIds?.includes("anyoneWithLink"),
       url: x.thumbnailLink ? x.thumbnailLink.replace(/=s\d+$/, "=s600") : "", link: x.webViewLink,
       w: m && (turned ? m.height : m.width), h: m && (turned ? m.width : m.height)
     };
@@ -101,14 +102,26 @@
     Object.assign(f, fresh, { url: fresh.url || f.url, content: f.content }); saveCache();
     return f;
   }
+  // XHR để biết tiến độ và hủy được
+  const put = (url, blob, onProgress, signal) => new Promise((ok, fail) => {
+    if (signal?.aborted) return fail(new DOMException("Đã hủy", "AbortError"));
+    const x = new XMLHttpRequest();
+    x.open("PUT", url); x.setRequestHeader("Authorization", "Bearer " + token.value);
+    x.upload.onprogress = e => onProgress?.(e.loaded);
+    x.onload = () => x.status < 300 ? ok(JSON.parse(x.responseText)) : fail(new Error("Drive báo lỗi " + x.status));
+    x.onerror = () => fail(new Error("Mất kết nối khi đang tải"));
+    x.onabort = () => fail(new DOMException("Đã hủy", "AbortError"));
+    signal?.addEventListener("abort", () => x.abort(), { once: true });
+    x.send(blob);
+  });
   // Tải lên kiểu resumable: dùng được cho cả file lớn
-  async function send(meta, blob) {
+  async function send(meta, blob, { onProgress, signal } = {}) {
     const r = await call(`${UP}/files?uploadType=resumable&fields=${encodeURIComponent(FIELDS)}`, {
       method: "POST",
       headers: { "Content-Type": "application/json; charset=UTF-8", "X-Upload-Content-Type": blob.type || "application/octet-stream" },
       body: JSON.stringify(meta)
     });
-    return json(r.headers.get("Location"), { method: "PUT", body: blob });
+    return put(r.headers.get("Location"), blob, onProgress, signal);
   }
 
   window.Store = {
@@ -191,8 +204,8 @@
       const x = await json(`${UP}/files/${id}?uploadType=media&fields=${encodeURIComponent(FIELDS)}`, { method: "PATCH", headers: { "Content-Type": "text/plain; charset=UTF-8" }, body: text });
       Object.assign(get(id), { content: text, size: +x.size, modified: x.modifiedTime }); saveCache();
     },
-    async upload(parent, file) {
-      add(await send({ name: file.name, mimeType: file.type || undefined, parents: [pid(parent)], appProperties: { device: Device.get() } }, file));
+    async upload(parent, file, opt) {
+      add(await send({ name: file.name, mimeType: file.type || undefined, parents: [pid(parent)], appProperties: { device: Device.get() } }, file, opt));
     },
     async createFolder(parent, name) {
       return add(await sendJson(`${API}/files?fields=${encodeURIComponent(FIELDS)}`, "POST", { name, mimeType: FOLDER, parents: [pid(parent)] }));
@@ -218,7 +231,26 @@
     async setTags(id, tags) {
       const value = tags.join(",");
       if (new TextEncoder().encode("tags" + value).length > 124) throw new Error("Quá nhiều tag cho một file");
-      await patch(id, { appProperties: { tags: value } });
+      const tamAt = tags.includes("tam") ? String(get(id).tamAt || Date.now()) : null;
+      await patch(id, { appProperties: { tags: value, tamAt } });
+    },
+    async setPin(id, on) { await patch(id, { appProperties: { pin: on ? "1" : null } }); },
+    // file đã xóa (nằm trong kho này), mới nhất trước
+    async trash() {
+      const known = new Set([rootId, ...items.filter(f => f.folder).map(f => f.id)]);
+      const r = await json(`${API}/files?${qs({ q: "trashed=true", pageSize: 1000, fields: "files(id,name,size,mimeType,parents,trashedTime,explicitlyTrashed)" })}`);
+      return r.files.filter(f => f.explicitlyTrashed && f.parents?.some(i => known.has(i)))
+        .map(f => ({ id: f.id, name: f.name, size: +f.size || 0, folder: f.mimeType === FOLDER, at: Date.parse(f.trashedTime) || 0 }))
+        .sort((a, b) => b.at - a.at);
+    },
+    async restore(id) { await sendJson(`${API}/files/${id}`, "PATCH", { trashed: false }); await loadTree(); },
+    async share(id) {
+      await sendJson(`${API}/files/${id}/permissions`, "POST", { type: "anyone", role: "reader" });
+      const f = get(id); f.public = true; saveCache(); return f.link;
+    },
+    async unshare(id) {
+      await call(`${API}/files/${id}/permissions/anyoneWithLink`, { method: "DELETE" });
+      get(id).public = false; saveCache();
     },
     async blob(id) {
       if (get(id).mime.startsWith("application/vnd.google-apps")) throw new Error("File Google Docs/Sheets chỉ mở được trên Drive");
