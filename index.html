@@ -4,51 +4,64 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>My Cloud BZinh</title>
-<link rel="manifest" href="manifest.json?v=5">
+<link rel="manifest" href="manifest.json?v=7">
 <link rel="icon" href="logo.png">
 <link rel="apple-touch-icon" href="logo.png">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;700&family=JetBrains+Mono:wght@400;500&display=swap">
-<link rel="stylesheet" href="style.css?v=5">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&display=swap">
+<link rel="stylesheet" href="style.css?v=7">
 </head>
 <body>
 <!--app-->
 <div id="app">
   <header>
-    <strong class="brand"><img src="logo.png" alt="" onerror="this.hidden=true">My Cloud BZinh</strong>
+    <strong class="brand"><img src="logo.png" alt="" onerror="this.hidden=true"><span>&gt;_ My Cloud BZinh</span></strong>
     <span class="pill" id="demo">Dữ liệu mẫu</span>
     <nav role="tablist">
-      <button role="tab" data-tab="feed">Dòng chảy</button>
-      <button role="tab" data-tab="files">Thư mục &amp; Lọc</button>
+      <button role="tab" data-tab="feed">stream</button>
+      <button role="tab" data-tab="files">thư mục &amp; lọc</button>
     </nav>
     <span class="sync" id="sync"></span>
-    <button class="btn" id="refresh">Làm mới kho</button>
-    <button class="btn" id="settings">Giao diện</button>
+    <button class="btn" id="refresh">làm mới</button>
+    <button class="btn" id="settings">cài đặt</button>
   </header>
+  <div class="disk mobile"></div>
 
   <main>
+    <aside id="side">
+      <p class="cap">~/kho</p>
+      <div id="tree" aria-label="Cây thư mục"></div>
+      <p class="cap">filter</p>
+      <button data-quick="img">--type img</button>
+      <button data-quick="txt">--type txt</button>
+      <button data-quick="other">--type khác</button>
+      <button data-quick="day">--today</button>
+      <div class="disk"></div>
+    </aside>
     <section id="feed">
       <div class="bar">
         <div class="chips"><button data-from="all">Cả hai bên</button><button data-from="pc">PC</button><button data-from="phone">Điện thoại</button></div>
+        <input type="search" id="fq" placeholder="grep: tìm tên hoặc nội dung" aria-label="Tìm trong dòng chảy">
       </div>
-      <div class="lanes" aria-hidden="true"><b class="pc">Từ PC</b><b class="phone">Từ điện thoại</b></div>
+      <div class="lanes" aria-hidden="true"><b class="pc">// PC</b><b class="phone">// PHONE</b></div>
       <div id="stream"></div>
       <form id="composer">
-        <textarea id="draft" rows="2" placeholder="Gõ ghi chú, dán link… rồi bấm Gửi" aria-label="Nội dung ghi chú"></textarea>
+        <textarea id="draft" rows="2" placeholder="$ gõ ghi chú, dán link… rồi bấm Gửi" aria-label="Nội dung ghi chú"></textarea>
         <div class="row">
           <label class="to">Lưu vào <select id="target"></select></label>
-          <button type="button" class="btn" data-upload>Đính kèm</button>
+          <button type="button" class="btn" data-upload>+ file</button>
+          <button type="button" class="btn" data-folder>+ thư mục</button>
           <button class="btn primary" id="send">Gửi</button>
         </div>
       </form>
     </section>
 
     <section id="files">
-      <aside id="tree" aria-label="Cây thư mục"></aside>
       <div class="content">
         <div class="bar">
           <div id="crumbs"></div>
           <button class="btn" id="mkdir">Thư mục mới</button>
-          <button class="btn primary" data-upload>Tải lên</button>
+          <button class="btn" data-folder>Tải thư mục</button>
+          <button class="btn primary" data-upload>Tải file</button>
         </div>
         <div class="filters">
           <input type="search" id="q" placeholder="Tìm theo tên file" aria-label="Tìm theo tên file">
@@ -79,7 +92,8 @@
   </div>
 </div>
 <input type="file" id="picker" multiple hidden>
-<div id="drop" hidden>Thả file để tải lên</div>
+<input type="file" id="dirpicker" webkitdirectory multiple hidden>
+<div id="drop" hidden>Thả file hoặc thư mục để tải lên</div>
 <dialog id="viewer"></dialog>
 <dialog id="modal"></dialog>
 <div id="gate" hidden>
@@ -93,10 +107,10 @@
 </div>
 <div id="toast" role="status" aria-live="polite"></div>
 <!--/app-->
-<script src="config.js?v=5"></script>
-<script src="device.js?v=5"></script>
-<script src="store.js?v=5"></script>
-<script src="drive.js?v=5"></script>
-<script src="app.js?v=5"></script>
+<script src="config.js?v=7"></script>
+<script src="device.js?v=7"></script>
+<script src="store.js?v=7"></script>
+<script src="drive.js?v=7"></script>
+<script src="app.js?v=7"></script>
 </body>
 </html>

@@ -44,6 +44,7 @@
     all: () => items,
     get,
     async refresh() { await wait(); },
+    async quota() { return { used: items.reduce((n, f) => n + f.size, 0), limit: 15 * 1073741824, trash: 0 }; },
     async createText(parent, name, content) { await wait(); return add({ ...txt(uid(), name, parent, content, 0, 0), device: Device.get() }); },
     async updateText(id, content) { await wait(); Object.assign(get(id), { content, size: new Blob([content]).size }); save(); },
     async upload(parent, file) {

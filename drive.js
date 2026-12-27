@@ -6,7 +6,8 @@
   const API = "https://www.googleapis.com/drive/v3", UP = "https://www.googleapis.com/upload/drive/v3";
   const FOLDER = "application/vnd.google-apps.folder";
   const FIELDS = "id,name,mimeType,parents,createdTime,modifiedTime,size,thumbnailLink,webViewLink,appProperties,imageMediaMetadata(width,height,rotation)";
-  const CACHE = "mch-drive-cache", SESSION = "mch-token";
+  const CACHE = "mch-drive-cache", SESSION = "mch-token", REMEMBER = "mch-remember";
+  const DAYS = C.REMEMBER_DAYS || 15;
   let token = null, rootId = C.ROOT_FOLDER_ID || "", items = [], pageToken = null, loadedAt = 0, tokenClient;
 
   const read = (s, k) => { try { return JSON.parse(s.getItem(k)); } catch (e) { return null; } };
@@ -21,7 +22,7 @@
     document.head.append(s);
   });
 
-  const expired = () => { token = null; try { sessionStorage.removeItem(SESSION); } catch (e) {} dispatchEvent(new Event("auth-expired")); };
+  const expired = () => { token = null; try { localStorage.removeItem(SESSION); } catch (e) {} dispatchEvent(new Event("auth-expired")); };
 
   async function call(url, opt = {}) {
     if (!token || Date.now() > token.exp) { expired(); throw new Error("Phiên đăng nhập đã hết, hãy đăng nhập lại"); }
@@ -115,28 +116,34 @@
     all: () => items,
     get,
     hasSession() {
-      const t = read(sessionStorage, SESSION);
-      if (t && Date.now() < t.exp) { token = t; return true; }
+      const t = read(localStorage, SESSION);
+      if (this.remembered() && t && Date.now() < t.exp) { token = t; return true; }
       return false;
+    },
+    // email đã đăng nhập, còn nhớ trong DAYS ngày kể từ lần dùng gần nhất
+    remembered() {
+      const r = read(localStorage, REMEMBER);
+      return r && Date.now() < r.until ? r.email : "";
     },
     prepare: () => gis(),
     // Phải gọi trực tiếp từ cú bấm nút để trình duyệt không chặn cửa sổ Google
     async login() {
       await gis();
+      const email = this.remembered();
       await new Promise((ok, fail) => {
         tokenClient = google.accounts.oauth2.initTokenClient({
           client_id: C.CLIENT_ID,
           scope: "https://www.googleapis.com/auth/drive",
-          hint: C.ALLOWED_EMAIL || undefined,
+          login_hint: email || C.ALLOWED_EMAIL || undefined,
           callback: r => {
             if (r.error) return fail(new Error("Google từ chối: " + r.error));
             if (!google.accounts.oauth2.hasGrantedAllScopes(r, "https://www.googleapis.com/auth/drive")) return fail(new Error("Bạn chưa tích quyền truy cập Drive"));
             token = { value: r.access_token, exp: Date.now() + (r.expires_in - 60) * 1000 };
-            write(sessionStorage, SESSION, token); ok();
+            write(localStorage, SESSION, token); ok();
           },
           error_callback: () => fail(new Error("Cửa sổ đăng nhập bị đóng hoặc bị chặn"))
         });
-        tokenClient.requestAccessToken();
+        tokenClient.requestAccessToken(email ? { prompt: "" } : {});
       });
     },
     async init() {
@@ -145,6 +152,7 @@
         this.logout(); throw new Error("Tài khoản này không được phép dùng kho");
       }
       this.user = user;
+      write(localStorage, REMEMBER, { email: user.emailAddress, until: Date.now() + DAYS * 864e5 });
       // bản lưu tạm chỉ dùng lại cho đúng tài khoản và thư mục
       const owner = user.emailAddress + "|" + C.ROOT_FOLDER_ID;
       if (read(localStorage, CACHE + "-owner") !== owner) { items = []; write(localStorage, CACHE + "-owner", owner); }
@@ -154,7 +162,7 @@
     logout() {
       if (token) window.google?.accounts.oauth2.revoke(token.value, () => {});
       token = null; items = [];
-      try { sessionStorage.removeItem(SESSION); localStorage.removeItem(CACHE); localStorage.removeItem(CACHE + "-owner"); } catch (e) {}
+      try { localStorage.removeItem(SESSION); localStorage.removeItem(REMEMBER); localStorage.removeItem(CACHE); localStorage.removeItem(CACHE + "-owner"); } catch (e) {}
     },
     // trả về true nếu Drive có gì mới. Link ảnh thu nhỏ hết hạn nên 30 phút nạp lại một lần.
     async refresh(force) {
@@ -170,6 +178,10 @@
       }
       await loadTree(); return true;
     },
+    async quota() {
+      const q = (await json(`${API}/about?fields=storageQuota`)).storageQuota;
+      return { used: +q.usage || 0, limit: +q.limit || 0, trash: +q.usageInDriveTrash || 0 };
+    },
     loadContent: id => content(get(id)),
     async createText(parent, name, text) {
       const f = add(await send({ name, mimeType: "text/plain", parents: [pid(parent)], appProperties: { device: Device.get() } }, new Blob([text], { type: "text/plain" })));
@@ -183,7 +195,7 @@
       add(await send({ name: file.name, mimeType: file.type || undefined, parents: [pid(parent)], appProperties: { device: Device.get() } }, file));
     },
     async createFolder(parent, name) {
-      add(await sendJson(`${API}/files?fields=${encodeURIComponent(FIELDS)}`, "POST", { name, mimeType: FOLDER, parents: [pid(parent)] }));
+      return add(await sendJson(`${API}/files?fields=${encodeURIComponent(FIELDS)}`, "POST", { name, mimeType: FOLDER, parents: [pid(parent)] }));
     },
     async rename(id, name) { await patch(id, { name }); },
     async move(ids, parent) {
