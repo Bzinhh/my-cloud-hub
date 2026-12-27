@@ -109,6 +109,7 @@ header{background:var(--glass);backdrop-filter:blur(14px)}
 .tile{transition:transform .15s}.tile:hover{transform:translateY(-2px)}
 #tree button{border-radius:10px}
 #feed{max-width:1040px}
+.day:first-child{margin-top:auto}
 .lanes{display:flex;justify-content:space-between;font-size:12px;text-transform:uppercase;letter-spacing:.08em;padding:0 4px 8px;border-bottom:1px solid var(--line);margin-bottom:8px}
 .lanes .pc{color:var(--accent)}.lanes .phone{color:var(--phone)}
 .msg{width:min(48%,480px)}

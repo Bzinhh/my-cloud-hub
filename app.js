@@ -5,7 +5,7 @@
   const pref = (k, d) => { try { return JSON.parse(localStorage.getItem("mch-" + k)) ?? d; } catch (e) { return d; } };
   const setPref = (k, v) => { try { localStorage.setItem("mch-" + k, JSON.stringify(v)); } catch (e) {} };
 
-  const st = { from: "all", tab: pref("tab", "feed"), dir: "root", type: "all", newestLast: pref("order", true), sel: new Set(), shown: [] };
+  const st = { from: "all", tab: pref("tab", "feed"), dir: "root", type: "all", sel: new Set(), shown: [] };
 
   // ---------- tiện ích ----------
   const isImg = f => f.mime.startsWith("image/");
@@ -113,9 +113,8 @@
   const side = f => f.device === "pc" || f.device === "phone" ? f.device : "other";
   function renderFeed() {
     const box = $("#stream"), stuck = box.scrollHeight - box.scrollTop - box.clientHeight < 60, pos = box.scrollTop;
-    const list = files().filter(f => st.from === "all" || side(f) === st.from).sort((a, b) => st.newestLast ? a.created - b.created : b.created - a.created);
+    const list = files().filter(f => st.from === "all" || side(f) === st.from).sort((a, b) => a.created - b.created);
     st.feed = list;
-    $("#order").textContent = st.newestLast ? "Mới nhất ở dưới" : "Mới nhất ở trên";
     document.querySelectorAll("[data-from]").forEach(b => b.setAttribute("aria-pressed", b.dataset.from === st.from));
     let day = "";
     box.innerHTML = list.map(f => {
@@ -128,7 +127,7 @@
         <div class="row"><span class="hint where">${esc(S.get(f.parent)?.name || C.ROOT_NAME)}</span>
         ${isTxt(f) ? `<button class="btn" data-act="copy">Copy</button>` : ""}<button class="btn" data-act="open">Mở</button></div></article>`;
     }).join("") || `<p class="empty">Chưa có gì ở đây. Gõ ghi chú ở ô bên dưới.</p>`;
-    box.scrollTop = st.newestLast && stuck ? box.scrollHeight : pos;
+    box.scrollTop = stuck ? box.scrollHeight : pos;
   }
 
   function renderFiles() {
@@ -168,7 +167,10 @@
     st.tab === "feed" ? renderFeed() : renderFiles();
     renderBatch();
   }
-  const toBottom = () => { const s = $("#stream"); s.scrollTop = st.newestLast ? s.scrollHeight : 0; };
+  let follow = true; // đang ở cuối thì giữ ở cuối, kể cả khi ảnh tải xong làm dài thêm
+  const toBottom = () => { const s = $("#stream"); follow = true; s.scrollTop = s.scrollHeight; };
+  $("#stream").addEventListener("scroll", e => { const s = e.target; follow = s.scrollHeight - s.scrollTop - s.clientHeight < 60; });
+  $("#stream").addEventListener("load", () => { if (follow) toBottom(); }, true);
 
   // ---------- xem / sửa ----------
   let list = [], at = 0, dirty = false;
@@ -270,7 +272,6 @@
       else if (d.batch === "download") ids.forEach(i => download(S.get(i)));
       else { st.sel.clear(); renderFiles(); }
     }
-    else if (el.id === "order") { st.newestLast = !st.newestLast; setPref("order", st.newestLast); renderFeed(); toBottom(); }
     else if (el.id === "refresh") run("Đang làm mới…", "Kho đã cập nhật", () => S.refresh(true)).then(ok => ok && stamp());
     else if (el.id === "settings") openSettings();
     else if (el.id === "selall") { st.shown.forEach(f => st.sel.add(f.id)); renderFiles(); }
@@ -330,6 +331,8 @@
   }
   setInterval(poll, C.POLL_SECONDS * 1000);
   document.addEventListener("visibilitychange", poll);
+  addEventListener("focus", poll);
+  addEventListener("online", poll);
 
   // ---------- đăng nhập ----------
   const gate = $("#gate");
