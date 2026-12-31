@@ -41,6 +41,8 @@
 
   const bin = [];
   window.Store = {
+    async vaultRead() { try { return localStorage.getItem("mch-demo-vault"); } catch (e) { return null; } },
+    async vaultWrite(text) { localStorage.setItem("mch-demo-vault", text); },
     mode: "demo",
     all: () => items,
     get,

@@ -124,7 +124,27 @@
     return put(r.headers.get("Location"), blob, onProgress, signal);
   }
 
+  // Kho cá nhân (đã mã hóa) nằm trong thư mục riêng, ngoài thư mục đang hiển thị trên web
+  const VAULT_DIR = "My Cloud BZinh Data", VAULT = "vault.bzinh";
+  let vaultDir = "", vaultId = "";
+  const oldest = list => list.sort((a, b) => a.createdTime.localeCompare(b.createdTime))[0]?.id || "";
+  async function findVault() {
+    if (!vaultDir) vaultDir = oldest(await list(`name='${VAULT_DIR}' and mimeType='${FOLDER}' and 'root' in parents and trashed=false`));
+    if (vaultDir && !vaultId) vaultId = oldest(await list(`name='${VAULT}' and '${vaultDir}' in parents and trashed=false`));
+  }
+
   window.Store = {
+    async vaultRead() {
+      await findVault();
+      return vaultId ? (await call(`${API}/files/${vaultId}?alt=media`, { cache: "no-store" })).text() : null;
+    },
+    async vaultWrite(text) {
+      await findVault();
+      const blob = new Blob([text], { type: "application/octet-stream" });
+      if (vaultId) return void await json(`${UP}/files/${vaultId}?uploadType=media`, { method: "PATCH", headers: { "Content-Type": "application/octet-stream" }, body: blob });
+      if (!vaultDir) vaultDir = (await sendJson(`${API}/files`, "POST", { name: VAULT_DIR, mimeType: FOLDER })).id;
+      vaultId = (await send({ name: VAULT, parents: [vaultDir] }, blob)).id;
+    },
     mode: "drive",
     all: () => items,
     get,

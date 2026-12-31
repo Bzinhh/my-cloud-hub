@@ -5,6 +5,8 @@
   const pref = (k, d) => { try { return JSON.parse(localStorage.getItem("mch-" + k)) ?? d; } catch (e) { return d; } };
   const setPref = (k, v) => { try { localStorage.setItem("mch-" + k, JSON.stringify(v)); } catch (e) {} };
 
+  const gate = $("#gate");
+  let ready = false;
   const st = { fq: "", from: "all", tab: pref("tab", "feed"), dir: "root", type: "all", sel: new Set(), shown: [] };
 
   const TAGS = [...new Set([...C.TAGS, "tam"])]; // #tam: tự dọn sau 7 ngày
@@ -180,8 +182,11 @@
     document.querySelectorAll("[data-tab]").forEach(b => b.setAttribute("aria-selected", b.dataset.tab === st.tab));
     $("#feed").hidden = st.tab !== "feed"; $("#files").hidden = st.tab !== "files";
     document.body.dataset.view = st.tab;
+    $("#hub").hidden = st.tab !== "hub";
+    document.querySelector("main").classList.toggle("onhub", st.tab === "hub");
+    if (st.tab === "hub" && ready && gate.hidden) window.Hub.show();
     renderTree(); renderDisk();
-    st.tab === "feed" ? renderFeed() : renderFiles();
+    if (st.tab === "feed") renderFeed(); else if (st.tab === "files") renderFiles();
     renderBatch();
   }
   let follow = true; // đang ở cuối thì giữ ở cuối, kể cả khi ảnh tải xong làm dài thêm
@@ -437,7 +442,7 @@
     const m = $("#modal");
     m.querySelector("#skin").onchange = e => { setPref("skin", e.target.value); applyLook(); };
     m.querySelector("#dv").onchange = e => Device.set(e.target.value);
-    m.querySelector("#logout")?.addEventListener("click", () => { S.logout(); location.reload(); });
+    m.querySelector("#logout")?.addEventListener("click", () => { window.Hub.lock(); S.logout(); location.reload(); });
     m.querySelector("#gs").oninput = e => { setPref("grid", +e.target.value); applyLook(); };
   }
 
@@ -446,7 +451,7 @@
     const el = e.target.closest("button,img,input"); if (!el) return;
     const d = el.dataset;
     if (el.closest("#viewer")) return viewerAction(d.v, d.t);
-    if (el.closest("#modal") || el.closest("#gate")) return;
+    if (el.closest("#modal") || el.closest("#gate") || el.closest("#hub") || el.closest("#hubdlg")) return;
     if (d.tab) { st.tab = d.tab; setPref("tab", d.tab); render(); toBottom(); }
     else if (d.dir) { st.dir = d.dir; st.tab = "files"; st.sel.clear(); render(); }
     else if (d.quick) {
@@ -538,8 +543,6 @@
   addEventListener("online", poll);
 
   // ---------- đăng nhập ----------
-  const gate = $("#gate");
-  let ready = false;
   const note = msg => $("#gatemsg").textContent = msg;
   async function enter() {
     note("Đang đọc kho trên Drive…");
@@ -564,7 +567,7 @@
     note("Đang mở cửa sổ Google…");
     try { await S.login(); await enter(); } catch (err) { note(err.message); }
   };
-  $("#gdemo").onclick = e => { e.stopPropagation(); gate.hidden = true; try { sessionStorage.setItem("mch-demo-ok", "1"); } catch (x) {} toBottom(); };
+  $("#gdemo").onclick = e => { e.stopPropagation(); gate.hidden = true; setTimeout(render); try { sessionStorage.setItem("mch-demo-ok", "1"); } catch (x) {} toBottom(); };
   addEventListener("auth-expired", () => {
     document.querySelectorAll("dialog[open]#modal").forEach(d => d.close());
     // giữ khung sửa file đang mở; bảng đăng nhập nằm trong dialog để không bị che
@@ -579,6 +582,9 @@
     l.querySelector("button").onclick = e => { e.stopPropagation(); l.remove(); };
     document.body.append(l);
   }
+  const logo = document.querySelector(".brand img");
+  logo.addEventListener("error", () => logo.hidden = true);
+  if (logo.complete && !logo.naturalWidth) logo.hidden = true;
   applyLook(); render(); stamp();
   if (S.mode === "drive") {
     $("#gdemo").hidden = true; $("#demo").hidden = true;
@@ -587,7 +593,7 @@
   } else {
     ready = true;
     let seen; try { seen = sessionStorage.getItem("mch-demo-ok"); } catch (e) {}
-    gate.hidden = !!seen; toBottom(); sweep();
+    gate.hidden = !!seen; render(); toBottom(); sweep();
   }
 })();
 if ("serviceWorker" in navigator && location.protocol === "https:" && document.querySelector('link[rel="manifest"]')) navigator.serviceWorker.register("sw.js");

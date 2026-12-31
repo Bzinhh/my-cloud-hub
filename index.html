@@ -2,23 +2,26 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://accounts.google.com; connect-src 'self' https://www.googleapis.com https://accounts.google.com; frame-src blob: https://accounts.google.com; img-src 'self' data: blob: https://*.googleusercontent.com https://*.google.com; media-src blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://accounts.google.com; font-src https://fonts.gstatic.com; object-src 'none'; base-uri 'none'">
+<meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>My Cloud BZinh</title>
-<link rel="manifest" href="manifest.json?v=8">
+<link rel="manifest" href="manifest.json?v=9">
 <link rel="icon" href="logo.png">
 <link rel="apple-touch-icon" href="logo.png">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&display=swap">
-<link rel="stylesheet" href="style.css?v=8">
+<link rel="stylesheet" href="style.css?v=9">
 </head>
 <body>
 <!--app-->
 <div id="app">
   <header>
-    <strong class="brand"><img src="logo.png" alt="" onerror="this.hidden=true"><span>My Cloud BZinh</span></strong>
+    <strong class="brand"><img src="logo.png" alt=""><span>My Cloud BZinh</span></strong>
     <span class="pill" id="demo">Dữ liệu mẫu</span>
     <nav role="tablist">
       <button role="tab" data-tab="feed">stream</button>
       <button role="tab" data-tab="files">thư mục &amp; lọc</button>
+      <button role="tab" data-tab="hub">cá nhân</button>
     </nav>
     <span class="sync" id="sync"></span>
     <button class="btn" id="refresh">làm mới</button>
@@ -83,6 +86,7 @@
         <div id="grid"></div>
       </div>
     </section>
+    <section id="hub" hidden></section>
   </main>
 
   <div id="batch" hidden>
@@ -98,6 +102,7 @@
 <div id="drop" hidden>Thả file hoặc thư mục để tải lên</div>
 <dialog id="viewer"></dialog>
 <dialog id="modal"></dialog>
+<dialog id="hubdlg"></dialog>
 <div id="gate" hidden>
   <div class="card">
     <h1>My Cloud BZinh</h1>
@@ -110,10 +115,11 @@
 <div id="prog" hidden><div class="row"><span id="progname"></span><b id="progpct"></b><button class="btn" id="cancel">Hủy</button></div><i><u id="progbar"></u></i></div>
 <div id="toast" role="status" aria-live="polite"></div>
 <!--/app-->
-<script src="config.js?v=8"></script>
-<script src="device.js?v=8"></script>
-<script src="store.js?v=8"></script>
-<script src="drive.js?v=8"></script>
-<script src="app.js?v=8"></script>
+<script src="config.js?v=9"></script>
+<script src="device.js?v=9"></script>
+<script src="store.js?v=9"></script>
+<script src="drive.js?v=9"></script>
+<script src="hub.js?v=9"></script>
+<script src="app.js?v=9"></script>
 </body>
 </html>
