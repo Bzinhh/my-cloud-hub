@@ -20,6 +20,7 @@
   const FOLDERED = ["accounts", "emails"];
 
   let folder = "", sheet = false, masked = false;
+  const picked = new Set();
   let key = null, salt = null, records = [], view = "dash", query = "", shell = false, lastUse = Date.now(), chain = Promise.resolve();
 
   // ---------- mã hóa ----------
@@ -171,9 +172,9 @@
     return { items, skipped };
   }
   const signature = (type, f) => JSON.stringify([cleanPath(f.folder), ...ORDER[type].slice(0, -1).map(k => f[k] || "")]);
-  function toText(type, base) {
+  function toText(type, base, ids) {
     const groups = new Map();
-    for (const r of live(type).filter(r => inside(pathOf(r), base)).sort((a, b) => pathOf(a).localeCompare(pathOf(b), "vi") || a.c - b.c)) {
+    for (const r of live(type).filter(r => inside(pathOf(r), base) && (!ids || ids.has(r.id))).sort((a, b) => pathOf(a).localeCompare(pathOf(b), "vi") || a.c - b.c)) {
       const dir = pathOf(r).slice(base ? base.length + 1 : 0);
       const cells = ORDER[type].map(k => String(r.f[k] || "").replace(/\r?\n/g, " / "));
       while (cells.length > 2 && !cells[cells.length - 1]) cells.pop();
@@ -184,7 +185,7 @@
 
   function importBox(type) {
     const sample = type === "accounts" ? "tài khoản|mật khẩu|email|mật khẩu email|link|ghi chú" : "email|mật khẩu|email khôi phục|số điện thoại|ghi chú";
-    const d = dialog(`<form id="importer"><h3>Nhập từ TXT</h3>
+    const d = dialog(`<form id="importer"><h3>Thêm nhiều / Nhập TXT</h3>
       <p class="hint">Mỗi dòng: <code>${sample}</code>. Chỉ cần 2 ô đầu. Dòng <code>[Game/LQ/AC TTT]</code> đặt thư mục cho các dòng bên dưới.</p>
       <input type="file" id="txtfile" accept=".txt,.csv,text/plain">
       <label class="field"><span>Hoặc dán nội dung</span><textarea id="txt" rows="7" spellcheck="false"></textarea></label>
@@ -217,6 +218,74 @@
     };
   }
 
+  // dời cả thư mục (kèm thư mục con, các mục và ghi chú) sang đường dẫn mới; trùng tên thì gộp
+  function movePath(type, from, to) {
+    if (!from || to === from) return;
+    live(type).filter(r => inside(pathOf(r), from)).forEach(r => Object.assign(r, { f: { ...r.f, folder: to + pathOf(r).slice(from.length) }, u: Date.now() }));
+    live("folders").filter(r => r.f.kind === type && inside(r.f.path, from)).forEach(r => {
+      const path = to + r.f.path.slice(from.length), there = folderRec(type, path);
+      const note = [there && !there.del && !there.purged && there.f.note, r.f.note].filter(Boolean).join("\n");
+      Object.assign(r, { purged: 1, f: {}, u: Date.now() });
+      setFolder(type, path, note);
+    });
+    folder = to;
+  }
+
+  // chọn thư mục đích
+  function destination(title, hint, options, ok) {
+    const d = dialog(`<form><h3>${esc(title)}</h3><p class="hint">${esc(hint)}</p>
+      <label class="field"><span>Chuyển vào</span><select id="dest">${options.map(p => `<option value="${esc(p)}">${esc(p || "(Ngoài cùng)")}</option>`).join("")}</select></label>
+      <label class="field"><span>Hoặc gõ thư mục mới (bỏ trống nếu không cần)</span><input type="text" id="destnew" autocomplete="off" placeholder="vd: Game/LQ"></label>
+      <div class="row end"><button type="button" class="btn" data-no>Hủy</button><button class="btn primary">Chuyển</button></div></form>`);
+    d.querySelector("[data-no]").onclick = () => d.close();
+    d.querySelector("form").onsubmit = e => {
+      e.preventDefault();
+      if (!key) return;
+      const typed = cleanPath(d.querySelector("#destnew").value);
+      d.close(); ok(typed || d.querySelector("#dest").value);
+    };
+  }
+
+  // ---------- chọn nhiều mục ----------
+  function pickBar() {
+    const boxes = [...document.querySelectorAll('#hubbody [data-h="pick"]')];
+    boxes.forEach(b => b.checked = picked.has(b.closest("[data-id]").dataset.id));
+    const bar = $("#pickbar"); if (!bar) return;
+    bar.querySelector("[data-count]").textContent = picked.size ? `Đã chọn ${picked.size}` : "Chọn tất cả";
+    bar.querySelector('[data-h="pickall"]').checked = !!boxes.length && picked.size === boxes.length;
+    bar.querySelector("span.acts").hidden = !picked.size;
+  }
+  const pickHtml = `<div id="pickbar" class="row"><label class="switch"><input type="checkbox" data-h="pickall"> <span data-count></span></label>
+    <span class="acts row" hidden><button class="btn" data-h="bedit">Sửa cùng lúc</button><button class="btn" data-h="bmove">Chuyển thư mục</button><button class="btn" data-h="bexport">Xuất đã chọn</button><button class="btn danger" data-h="bdel">Xóa đã chọn</button></span></div>`;
+  const pickBox = r => `<input type="checkbox" data-h="pick" aria-label="Chọn ${esc(titleOf(r))}">`;
+
+  function bulkEdit(type) {
+    const rows = live(type).filter(r => picked.has(r.id));
+    const fields = [...ORDER[type].map(k => MODS[type].fields.find(f => f.key === k)), { key: "folder", label: "Thư mục" }];
+    const value = (r, k) => k === "folder" ? pathOf(r) : String(r.f[k] || "");
+    const d = dialog(`<form class="bulk"><h3>Sửa ${rows.length} mục</h3><div class="tablewrap"><table class="sheet"><thead><tr>${fields.map(f => `<th>${f.label}</th>`).join("")}</tr></thead>
+      <tbody>${rows.map(r => `<tr data-row="${esc(r.id)}">${fields.map(f => `<td><input type="text" data-f="${f.key}" aria-label="${f.label}" value="${esc(value(r, f.key))}" autocomplete="off" spellcheck="false"></td>`).join("")}</tr>`).join("")}</tbody></table></div>
+      <div class="row end"><button type="button" class="btn" data-no>Hủy</button><button class="btn primary">Lưu tất cả</button></div></form>`);
+    d.querySelector("[data-no]").onclick = () => d.close();
+    d.querySelector("form").onsubmit = e => {
+      e.preventDefault();
+      if (!key) return;
+      let n = 0;
+      d.querySelectorAll("[data-row]").forEach(tr => {
+        const r = records.find(x => x.id === tr.dataset.row), patch = {};
+        tr.querySelectorAll("[data-f]").forEach(i => {
+          // ô không đổi thì giữ nguyên (ghi chú nhiều dòng không bị gộp dòng)
+          if (i.value !== i.defaultValue) patch[i.dataset.f] = i.dataset.f === "folder" ? cleanPath(i.value) : i.value;
+        });
+        if (!r || !Object.keys(patch).length) return;
+        if (type === "accounts" && "username" in patch && r.f.name === r.f.username) patch.name = patch.username || r.f.email || "(không tên)";
+        Object.assign(r, { f: { ...r.f, ...patch }, u: Date.now() }); n++;
+      });
+      d.close(); if (!n) return;
+      draw(); save().then(() => { draw(); say(`Đã sửa ${n} mục`); }, () => {});
+    };
+  }
+
   function folderForm(type, rename) {
     const d = dialog(`<form><h3>${rename ? "Đổi tên thư mục" : "Thư mục mới"}</h3><label class="field"><span>${rename ? "Tên mới" : `Tên (trong ${esc(folder || "gốc")})`}</span><input type="text" id="dirname" required autocomplete="off" value="${esc(rename ? folder.split("/").pop() : "")}"></label>
       <div class="row end"><button type="button" class="btn" data-no>Hủy</button><button class="btn primary">Lưu</button></div></form>`);
@@ -225,14 +294,7 @@
       e.preventDefault();
       const name = cleanPath(d.querySelector("#dirname").value); if (!name || !key) return;
       if (rename) {
-        const from = folder, to = cleanPath([...from.split("/").slice(0, -1), name].join("/"));
-        if (to !== from) {
-          live(type).filter(r => inside(pathOf(r), from)).forEach(r => Object.assign(r, { f: { ...r.f, folder: to + pathOf(r).slice(from.length) }, u: Date.now() }));
-          live("folders").filter(r => r.f.kind === type && inside(r.f.path, from)).forEach(r => {
-            setFolder(type, to + r.f.path.slice(from.length), r.f.note); Object.assign(r, { purged: 1, f: {}, u: Date.now() });
-          });
-          folder = to;
-        }
+        movePath(type, folder, cleanPath([...folder.split("/").slice(0, -1), name].join("/")));
       } else { folder = cleanPath(folder + "/" + name); setFolder(type, folder); }
       d.close(); draw(); save().then(draw, () => {});
     };
@@ -244,8 +306,8 @@
     const crumbs = ["Tất cả", ...(folder ? folder.split("/") : [])].map((n, i) => `<button class="link" data-h="dir" data-path="${esc(folder.split("/").slice(0, i).join("/"))}">${esc(n)}</button>`).join(" › ");
     return `<div class="folderbar"><div class="row">${crumbs}</div>
       <div class="row">${kids.map(p => `<button class="btn" data-h="dir" data-path="${esc(p)}">📁 ${esc(p.split("/").pop())} <small>${live(type).filter(r => inside(pathOf(r), p)).length}</small></button>`).join("")}<button class="btn" data-h="mkdir">+ Thư mục con</button></div>
-      <div class="row"><button class="btn" data-h="sheet" aria-pressed="${sheet}">${sheet ? "Xem dạng thẻ" : "Xem cả danh sách"}</button><button class="btn" data-h="import">Nhập TXT</button><button class="btn" data-h="export">Xuất TXT</button>
-      ${folder ? `<button class="btn" data-h="rendir">Đổi tên thư mục</button><button class="btn danger" data-h="rmdir">Xóa thư mục</button>` : ""}</div></div>`;
+      <div class="row"><button class="btn" data-h="sheet" aria-pressed="${sheet}">${sheet ? "Xem dạng thẻ" : "Xem cả danh sách"}</button><button class="btn" data-h="export">Xuất TXT</button>
+      <button class="btn" data-h="import">Thêm nhiều / Nhập TXT</button>${folder ? `<button class="btn" data-h="mvdir">Dời thư mục</button><button class="btn" data-h="rendir">Đổi tên thư mục</button><button class="btn danger" data-h="rmdir">Xóa thư mục</button>` : ""}</div></div>`;
   }
 
   // toàn bộ nội dung thư mục trong một bảng, ghi chú chung ở cuối
@@ -259,7 +321,7 @@
       return `<td><button class="cell" data-h="copy" data-k="${f.key}" title="Bấm để copy">${f.type === "secret" && masked ? "••••••" : esc(v)}</button></td>`;
     };
     return `${list.some(r => r.f.password || r.f.emailpass) ? `<button class="link" data-h="mask">${masked ? "Hiện mật khẩu" : "Ẩn mật khẩu"}</button>` : ""}
-      ${[...groups].map(([dir, rows]) => `<h4>${esc(dir || "Chưa xếp thư mục")} (${rows.length})</h4><div class="tablewrap"><table class="sheet"><thead><tr>${fields.map(f => `<th>${f.label}</th>`).join("")}<th></th></tr></thead><tbody>${rows.map(r => `<tr data-id="${esc(r.id)}">${fields.map(f => cell(r, f)).join("")}<td><button class="link" data-h="edit">Sửa</button> <button class="link" data-h="del">Xóa</button></td></tr>`).join("")}</tbody></table></div>`).join("") || `<p class="empty">Chưa có gì. Bấm + Thêm hoặc Nhập TXT.</p>`}
+      ${[...groups].map(([dir, rows]) => `<h4>${esc(dir || "Chưa xếp thư mục")} (${rows.length})</h4><div class="tablewrap"><table class="sheet"><thead><tr><th></th>${fields.map(f => `<th>${f.label}</th>`).join("")}<th></th></tr></thead><tbody>${rows.map(r => `<tr data-id="${esc(r.id)}"><td>${pickBox(r)}</td>${fields.map(f => cell(r, f)).join("")}<td><button class="link" data-h="edit">Sửa</button> <button class="link" data-h="del">Xóa</button></td></tr>`).join("")}</tbody></table></div>`).join("") || `<p class="empty">Chưa có gì. Bấm + Thêm hoặc Nhập TXT.</p>`}
       <label class="field"><span>Ghi chú cuối trang (${esc(folder || "Tất cả")})</span><textarea id="dirnote" rows="4">${esc(folderRec(type, folder)?.f.note || "")}</textarea></label>
       <button class="btn" data-h="savenote">Lưu ghi chú</button>`;
   }
@@ -267,7 +329,7 @@
   // ---------- khóa ----------
   const root = () => $("#hub");
   function lock() {
-    key = null; salt = null; records = []; query = ""; folder = ""; sheet = false;
+    key = null; salt = null; records = []; query = ""; folder = ""; sheet = false; picked.clear();
     const d = $("#hubdlg"); if (d.open) d.close(); d.innerHTML = "";
     if (shell) { shell = false; show(); }
   }
@@ -335,7 +397,7 @@
       }
       return `<div class="kv"><span>${f.label}</span><code>${esc(f.type === "number" && f.key !== "hours" ? money(+v) : v)}</code>${f.type === "copy" || f.type === "email" ? `<button class="link" data-h="copy" data-k="${f.key}">Copy</button>` : ""}</div>`;
     }).join("");
-    return `<article class="rec" data-id="${esc(r.id)}"><div class="row"><button class="link star" data-h="fav" aria-label="Yêu thích" aria-pressed="${!!r.fav}">${r.fav ? "★" : "☆"}</button><h3>${esc(titleOf(r))}</h3><span class="hint">${esc(FOLDERED.includes(r.type) && pathOf(r) || mod.label)}</span></div>${rows}
+    return `<article class="rec" data-id="${esc(r.id)}"><div class="row">${FOLDERED.includes(r.type) ? pickBox(r) : ""}<button class="link star" data-h="fav" aria-label="Yêu thích" aria-pressed="${!!r.fav}">${r.fav ? "★" : "☆"}</button><h3>${esc(titleOf(r))}</h3><span class="hint">${esc(FOLDERED.includes(r.type) && pathOf(r) || mod.label)}</span></div>${rows}
       <div class="tags">${(r.tags || []).map(t => `<span>#${esc(t)}</span>`).join("")}</div>
       <div class="row end"><button class="btn" data-h="edit">Sửa</button><button class="btn danger" data-h="del">Xóa</button></div></article>`;
   }
@@ -386,7 +448,11 @@
     const list = live(MODS[view] ? view : null).filter(r => MODS[r.type] && (!q || haystack(r).includes(q)) && (!inFolders || inside(pathOf(r), folder)))
       .sort((a, b) => (b.fav ? 1 : 0) - (a.fav ? 1 : 0) || b.u - a.u);
     const cards = `<div class="recs">${list.map(card).join("") || `<p class="empty">${q ? "Không tìm thấy." : "Chưa có gì. Bấm + Thêm."}</p>`}</div>`;
-    body.innerHTML = inFolders ? folderBar(view) + (sheet ? sheetView(view, list) : cards) : cards;
+    body.innerHTML = inFolders ? folderBar(view) + pickHtml + (sheet ? sheetView(view, list) : cards) : cards;
+    // chỉ giữ những mục đang nhìn thấy, tránh xóa/xuất nhầm mục bị ẩn
+    const shown = new Set(inFolders ? list.map(r => r.id) : []);
+    [...picked].forEach(id => shown.has(id) || picked.delete(id));
+    pickBar();
   }
 
   function dialog(html) {
@@ -498,14 +564,50 @@
   $("#hub").addEventListener("click", async e => {
     const el = e.target.closest("button,input[type=checkbox]"); if (!el) return;
     const act = el.dataset.h;
-    if (el.dataset.view) { view = el.dataset.view; folder = ""; query = ""; $("#hq").value = ""; $("#hubbody").innerHTML = ""; return draw(); }
+    if (el.dataset.view) { view = el.dataset.view; folder = ""; query = ""; picked.clear(); $("#hq").value = ""; $("#hubbody").innerHTML = ""; return draw(); }
     if (act === "retry") return gateView();
     if (act === "lock") return lock();
     if (!key) return;
     const id = el.closest("[data-id]")?.dataset.id, r = records.find(x => x.id === id);
     const change = patch => { Object.assign(r, patch, { u: Date.now() }); draw(); save().then(draw, () => {}); };
     if (act === "new") edit(view, null, FOLDERED.includes(view) ? { folder } : {});
-    else if (act === "dir") { folder = el.dataset.path; draw(); }
+    else if (act === "dir") { folder = el.dataset.path; picked.clear(); draw(); }
+    else if (act === "pick") { el.checked ? picked.add(id) : picked.delete(id); pickBar(); }
+    else if (act === "pickall") {
+      picked.clear();
+      if (el.checked) document.querySelectorAll('#hubbody [data-h="pick"]').forEach(b => picked.add(b.closest("[data-id]").dataset.id));
+      pickBar();
+    }
+    else if (act === "bedit") bulkEdit(view);
+    else if (act === "bmove") {
+      const type = view;
+      destination(`Chuyển ${picked.size} mục`, "Chọn thư mục đích cho các mục đã tích.", ["", ...paths(type)], to => {
+        const rows = live(type).filter(x => picked.has(x.id));
+        rows.forEach(x => Object.assign(x, { f: { ...x.f, folder: to }, u: Date.now() }));
+        picked.clear(); draw(); save().then(() => { draw(); say(`Đã chuyển ${rows.length} mục`); }, () => {});
+      });
+    }
+    else if (act === "bdel") {
+      const ids = new Set(picked);
+      if (!await confirmBox(`Xóa ${ids.size} mục?`, "Các mục được đưa vào Thùng rác, khôi phục được.", "Xóa") || !key) return;
+      records.filter(x => ids.has(x.id)).forEach(x => Object.assign(x, { del: Date.now(), u: Date.now() }));
+      picked.clear(); draw(); save().then(draw, () => {});
+    }
+    else if (act === "bexport") {
+      const type = view, ids = new Set(picked), dir = folder;
+      if (await confirmBox(`Xuất ${ids.size} mục đã chọn?`, "File không mã hóa, ai mở cũng đọc được mật khẩu.", "Xuất") && key)
+        download(`${type === "accounts" ? "tai-khoan" : "email"}-da-chon-${ymd(new Date())}.txt`, toText(type, dir, ids));
+    }
+    else if (act === "mvdir") {
+      const type = view, from = folder, name = from.split("/").pop();
+      const targets = ["", ...paths(type).filter(p => !inside(p, from))];
+      destination(`Dời thư mục "${name}"`, "Thư mục này cùng mọi thứ bên trong sẽ nằm trong thư mục bạn chọn.", targets, parent => {
+        if (inside(parent, from)) return say("Không thể dời thư mục vào chính nó", true);
+        const to = cleanPath(parent + "/" + name);
+        if (to === from) return say("Thư mục đang ở đó rồi");
+        movePath(type, from, to); picked.clear(); draw(); save().then(() => { draw(); say("Đã dời thư mục"); }, () => {});
+      });
+    }
     else if (act === "mkdir") folderForm(view, false);
     else if (act === "rendir") folderForm(view, true);
     else if (act === "rmdir") {
