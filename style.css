@@ -198,3 +198,9 @@ input[type=password],input[type=number],input[type=date]{background:var(--bg);bo
   .hubnav{width:auto;flex-direction:row;border:0;border-bottom:1px solid var(--line);padding:6px 10px;flex:none}
   .hubmain{padding:0 10px 40px}
 }
+.folderbar{display:grid;gap:8px;margin-bottom:12px}.folderbar .row{flex-wrap:wrap}
+.tablewrap{overflow-x:auto;max-width:100%}
+.sheet{border-collapse:collapse;font-size:13px;width:100%}
+.sheet th,.sheet td{border:1px solid var(--line);padding:4px 8px;text-align:left;white-space:nowrap}
+.sheet th{color:var(--mute);font-weight:500}
+.cell{border:0;background:none;padding:0;font-family:var(--mono);color:inherit;cursor:pointer}

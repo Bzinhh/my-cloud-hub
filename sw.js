@@ -1,5 +1,5 @@
 // Chỉ cache phần vỏ app; ưu tiên mạng để bản mới lên ngay.
-const CACHE = "mch-shell-v9";
+const CACHE = "mch-shell-v10";
 const SHELL = ["./", "index.html", "manifest.json"];
 self.addEventListener("install", e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL))));
 // Nhận file chia sẻ từ app khác: giữ tạm trong máy, web sẽ hỏi trước khi lưu lên Drive

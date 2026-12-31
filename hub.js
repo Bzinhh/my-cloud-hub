@@ -5,8 +5,8 @@
   const ITER = 600000, IDLE = 5 * 60000;
   const F = (key, label, type = "text", options) => ({ key, label, type, options });
   const MODS = {
-    accounts: { label: "Tài khoản", title: "name", fields: [F("name", "Tên dịch vụ"), F("url", "Trang đăng nhập", "url"), F("username", "Tên đăng nhập", "copy"), F("password", "Mật khẩu", "secret"), F("email", "Email", "email"), F("phone", "Số điện thoại"), F("category", "Danh mục"), F("note", "Ghi chú", "area")] },
-    emails: { label: "Email", title: "address", fields: [F("address", "Địa chỉ email", "copy"), F("provider", "Nhà cung cấp"), F("recovery", "Email khôi phục"), F("phone", "Số điện thoại liên kết"), F("category", "Loại", "select", ["Cá nhân", "Công việc", "Game"]), F("note", "Ghi chú", "area")] },
+    accounts: { label: "Tài khoản", title: "name", fields: [F("name", "Tên dịch vụ"), F("url", "Trang đăng nhập", "url"), F("username", "Tên đăng nhập", "copy"), F("password", "Mật khẩu", "secret"), F("email", "Email", "email"), F("emailpass", "Mật khẩu email", "secret"), F("phone", "Số điện thoại"), F("folder", "Thư mục (vd: Game/LQ/AC TTT)", "folder"), F("note", "Ghi chú", "area")] },
+    emails: { label: "Email", title: "address", fields: [F("address", "Địa chỉ email", "copy"), F("password", "Mật khẩu", "secret"), F("folder", "Thư mục (vd: Công việc/Cũ)", "folder"), F("provider", "Nhà cung cấp"), F("recovery", "Email khôi phục"), F("phone", "Số điện thoại liên kết"), F("category", "Loại", "select", ["Cá nhân", "Công việc", "Game"]), F("note", "Ghi chú", "area")] },
     notes: { label: "Ghi chú", title: "title", fields: [F("title", "Tiêu đề"), F("folder", "Thư mục"), F("body", "Nội dung (gõ - [ ] để tạo checklist)", "area")] },
     tasks: { label: "Công việc", title: "title", fields: [F("title", "Tên công việc"), F("desc", "Mô tả", "area"), F("project", "Dự án"), F("start", "Bắt đầu", "date"), F("due", "Hạn", "date"), F("priority", "Ưu tiên", "select", ["Thường", "Cao", "Thấp"]), F("status", "Trạng thái", "select", ["Cần làm", "Đang làm", "Xong"])] },
     events: { label: "Lịch", title: "title", fields: [F("title", "Tên sự kiện"), F("date", "Ngày", "date"), F("kind", "Loại", "select", ["Sự kiện", "Sinh nhật", "Kỷ niệm", "Thanh toán"]), F("repeat", "Lặp lại", "select", ["Không", "Hằng tuần", "Hằng tháng", "Hằng năm"]), F("note", "Ghi chú", "area")] },
@@ -14,9 +14,12 @@
     subs: { label: "Đăng ký", title: "name", fields: [F("name", "Tên dịch vụ"), F("price", "Giá (đ)", "number"), F("cycle", "Chu kỳ", "select", ["Hằng tháng", "Hằng năm"]), F("next", "Ngày thanh toán tiếp", "date"), F("status", "Trạng thái", "select", ["Đang dùng", "Đã hủy"]), F("category", "Phân loại"), F("note", "Ghi chú", "area")] },
     software: { label: "Phần mềm", title: "name", fields: [F("name", "Tên phần mềm"), F("version", "Phiên bản"), F("developer", "Nhà phát triển"), F("site", "Website", "url"), F("download", "Link tải", "url"), F("installed", "Ngày cài / cập nhật", "date"), F("license", "Key bản quyền", "secret"), F("expires", "Hết hạn", "date"), F("category", "Phân loại"), F("note", "Ghi chú", "area")] },
     games: { label: "Game", title: "name", fields: [F("name", "Tên game"), F("genre", "Thể loại"), F("platform", "Nền tảng", "select", ["PC", "Mobile"]), F("status", "Trạng thái", "select", ["Đang chơi", "Đã xong", "Muốn chơi"]), F("hours", "Số giờ chơi", "number"), F("account", "Tài khoản game"), F("site", "Website", "url"), F("note", "Ghi chú", "area")] },
-    clips: { label: "Clipboard", title: "title", fields: [F("title", "Tên"), F("kind", "Loại", "select", ["Văn bản", "Link", "Email", "Code"]), F("content", "Nội dung", "area")] }
+    clips: { label: "Clipboard", title: "title", fields: [F("title", "Tên"), F("kind", "Loại", "select", ["Văn bản", "Link", "Email", "Code"]), F("content", "Nội dung", "area")] },
+    folders: { label: "Thư mục", title: "path", hidden: true, fields: [F("path", "Đường dẫn"), F("note", "Ghi chú", "area")] }
   };
+  const FOLDERED = ["accounts", "emails"];
 
+  let folder = "", sheet = false, masked = false;
   let key = null, salt = null, records = [], view = "dash", query = "", shell = false, lastUse = Date.now(), chain = Promise.resolve();
 
   // ---------- mã hóa ----------
@@ -76,13 +79,13 @@
     if (!stay) sayTimer = setTimeout(() => el.textContent = "", 2500);
   }
   const uid = () => b64(crypto.getRandomValues(new Uint8Array(9)));
-  const live = type => records.filter(r => !r.del && !r.purged && (!type || r.type === type));
+  const live = type => records.filter(r => !r.del && !r.purged && (type ? r.type === type : !MODS[r.type]?.hidden));
   const titleOf = r => r.f?.[MODS[r.type]?.title] || "(không tên)";
   const safeUrl = u => /^https?:\/\//i.test(String(u).trim()) ? String(u).trim() : "";
   const money = n => Math.round(n).toLocaleString("vi-VN") + " đ";
   const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   const fold = s => String(s).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d");
-  const haystack = r => fold([...MODS[r.type].fields.filter(f => f.type !== "secret").map(f => r.f[f.key] || ""), ...(r.tags || [])].join(" "));
+  const haystack = r => fold([...MODS[r.type].fields.filter(f => f.type !== "secret").map(f => r.f[f.key] || ""), ...(r.tags || []), FOLDERED.includes(r.type) ? r.f.folder || "" : ""].join(" "));
   async function copy(text) {
     try { await navigator.clipboard.writeText(text); say("Đã copy"); }
     catch (e) { say("Trình duyệt chặn copy", true); }
@@ -105,10 +108,166 @@
     return date;
   }
 
+  // ---------- thư mục con, nhập và xuất TXT ----------
+  const cleanPath = p => String(p || "").split(/[\/\\>]/).map(x => x.trim()).filter(Boolean).join("/");
+  const pathOf = r => cleanPath(r.f.folder ?? (r.type === "accounts" ? r.f.category : ""));
+  const inside = (path, dir) => !dir || path === dir || path.startsWith(dir + "/");
+  const folderRec = (type, path) => records.find(r => r.id === `dir:${type}:${path}`);
+  function paths(type) {
+    const all = new Set();
+    const add = p => { const parts = p ? p.split("/") : []; parts.forEach((_, i) => all.add(parts.slice(0, i + 1).join("/"))); };
+    live(type).forEach(r => add(pathOf(r)));
+    live("folders").filter(r => r.f.kind === type).forEach(r => add(r.f.path));
+    return [...all].sort((a, b) => a.localeCompare(b, "vi"));
+  }
+  function setFolder(type, path, note) {
+    const id = `dir:${type}:${path}`, old = folderRec(type, path);
+    const patch = { f: { kind: type, path, note: note ?? ((old && !old.del && !old.purged && old.f.note) || "") }, u: Date.now(), del: 0, purged: 0 };
+    if (old) Object.assign(old, patch);
+    else records.push({ id, type: "folders", tags: [], c: Date.now(), ...patch });
+  }
+
+  const ORDER = { accounts: ["username", "password", "email", "emailpass", "url", "note"], emails: ["address", "password", "recovery", "phone", "note"] };
+  const isMail = v => /^[^\s|@]+@[^\s|@]+\.[a-z]{2,}$/i.test(v);
+  const isLink = v => /^(https?:\/\/|www\.)\S+$/i.test(v);
+  function parseLine(type, parts) {
+    const f = {}, rest = [];
+    if (type === "emails") {
+      const [address, password, ...more] = parts;
+      Object.assign(f, { address, password: password || "" });
+      for (const v of more) {
+        if (!f.recovery && isMail(v)) f.recovery = v;
+        else if (!f.phone && /^\+?\d[\d .]{7,14}$/.test(v)) f.phone = v;
+        else if (v) rest.push(v);
+      }
+    } else {
+      const [username, password, ...more] = parts;
+      Object.assign(f, { username, password: password || "" });
+      for (let i = 0; i < more.length; i++) {
+        const v = more[i];
+        if (!f.url && isLink(v)) f.url = v;
+        else if (!f.email && isMail(v)) {
+          f.email = v;
+          if (i + 1 < more.length && !isLink(more[i + 1])) f.emailpass = more[++i]; // ô ngay sau email là mật khẩu email
+        } else if (v) rest.push(v);
+      }
+      f.name = username;
+    }
+    f.note = rest.join(" | ");
+    return f;
+  }
+  // dòng [Game/LQ] đổi thư mục cho các dòng bên dưới
+  function parseText(type, text, base) {
+    const items = [], skipped = [];
+    let dir = base;
+    for (const raw of text.replace(/^\uFEFF/, "").split(/\r?\n/)) {
+      const line = raw.trim(); if (!line) continue;
+      const head = line.match(/^\[(.*)\]$/);
+      if (head) { dir = cleanPath([base, head[1]].join("/")); continue; }
+      const parts = line.split("|").map(x => x.trim());
+      if (parts.length < 2 || !parts[0]) { skipped.push(line); continue; }
+      items.push({ ...parseLine(type, parts), folder: dir });
+    }
+    return { items, skipped };
+  }
+  const signature = (type, f) => JSON.stringify([cleanPath(f.folder), ...ORDER[type].slice(0, -1).map(k => f[k] || "")]);
+  function toText(type, base) {
+    const groups = new Map();
+    for (const r of live(type).filter(r => inside(pathOf(r), base)).sort((a, b) => pathOf(a).localeCompare(pathOf(b), "vi") || a.c - b.c)) {
+      const dir = pathOf(r).slice(base ? base.length + 1 : 0);
+      const cells = ORDER[type].map(k => String(r.f[k] || "").replace(/\r?\n/g, " / "));
+      while (cells.length > 2 && !cells[cells.length - 1]) cells.pop();
+      groups.set(dir, [...(groups.get(dir) || []), cells.join("|")]);
+    }
+    return [...groups].map(([dir, lines]) => (dir || groups.size > 1 ? `[${dir}]\n` : "") + lines.join("\n")).join("\n\n") + "\n";
+  }
+
+  function importBox(type) {
+    const sample = type === "accounts" ? "tài khoản|mật khẩu|email|mật khẩu email|link|ghi chú" : "email|mật khẩu|email khôi phục|số điện thoại|ghi chú";
+    const d = dialog(`<form id="importer"><h3>Nhập từ TXT</h3>
+      <p class="hint">Mỗi dòng: <code>${sample}</code>. Chỉ cần 2 ô đầu. Dòng <code>[Game/LQ/AC TTT]</code> đặt thư mục cho các dòng bên dưới.</p>
+      <input type="file" id="txtfile" accept=".txt,.csv,text/plain">
+      <label class="field"><span>Hoặc dán nội dung</span><textarea id="txt" rows="7" spellcheck="false"></textarea></label>
+      <label class="field"><span>Đưa vào thư mục</span><input type="text" id="txtdir" list="dirlist" value="${esc(folder)}" autocomplete="off"></label>
+      <datalist id="dirlist">${paths(type).map(p => `<option value="${esc(p)}">`).join("")}</datalist>
+      <div id="preview-import" class="hint" role="status"></div>
+      <div class="row end"><button type="button" class="btn" data-no>Hủy</button><button class="btn primary">Nhập</button></div></form>`);
+    const get = id => d.querySelector("#" + id);
+    const read = () => parseText(type, get("txt").value, cleanPath(get("txtdir").value));
+    const show = () => {
+      const { items, skipped } = read(), labels = Object.fromEntries(MODS[type].fields.map(f => [f.key, f.label]));
+      get("preview-import").innerHTML = get("txt").value.trim() ? `Đọc được ${items.length} dòng${skipped.length ? `, bỏ qua ${skipped.length} dòng không có dấu |` : ""}.` +
+        (items[0] ? `<br>Dòng đầu: ${ORDER[type].filter(k => items[0][k]).map(k => `${esc(labels[k])}: <b>${/pass/.test(k) ? "••••" : esc(items[0][k])}</b>`).join(", ")}` : "") : "";
+    };
+    get("txt").oninput = get("txtdir").oninput = show;
+    get("txtfile").onchange = async e => { const file = e.target.files[0]; if (file) { get("txt").value = await file.text(); show(); } };
+    d.querySelector("[data-no]").onclick = () => d.close();
+    get("importer").onsubmit = e => {
+      e.preventDefault();
+      if (!key) return;
+      const { items } = read(); if (!items.length) return show();
+      const have = new Set(live(type).map(r => signature(type, { ...r.f, folder: pathOf(r) })));
+      let added = 0;
+      for (const f of items) {
+        const sig = signature(type, f); if (have.has(sig)) continue;
+        have.add(sig); added++;
+        records.push({ id: uid(), type, f, tags: [], c: Date.now() + added, u: Date.now() });
+      }
+      d.close(); draw(); save().then(() => { draw(); say(`Đã nhập ${added} mục${items.length > added ? `, bỏ ${items.length - added} mục trùng` : ""}`); }, () => {});
+    };
+  }
+
+  function folderForm(type, rename) {
+    const d = dialog(`<form><h3>${rename ? "Đổi tên thư mục" : "Thư mục mới"}</h3><label class="field"><span>${rename ? "Tên mới" : `Tên (trong ${esc(folder || "gốc")})`}</span><input type="text" id="dirname" required autocomplete="off" value="${esc(rename ? folder.split("/").pop() : "")}"></label>
+      <div class="row end"><button type="button" class="btn" data-no>Hủy</button><button class="btn primary">Lưu</button></div></form>`);
+    d.querySelector("[data-no]").onclick = () => d.close();
+    d.querySelector("form").onsubmit = e => {
+      e.preventDefault();
+      const name = cleanPath(d.querySelector("#dirname").value); if (!name || !key) return;
+      if (rename) {
+        const from = folder, to = cleanPath([...from.split("/").slice(0, -1), name].join("/"));
+        if (to !== from) {
+          live(type).filter(r => inside(pathOf(r), from)).forEach(r => Object.assign(r, { f: { ...r.f, folder: to + pathOf(r).slice(from.length) }, u: Date.now() }));
+          live("folders").filter(r => r.f.kind === type && inside(r.f.path, from)).forEach(r => {
+            setFolder(type, to + r.f.path.slice(from.length), r.f.note); Object.assign(r, { purged: 1, f: {}, u: Date.now() });
+          });
+          folder = to;
+        }
+      } else { folder = cleanPath(folder + "/" + name); setFolder(type, folder); }
+      d.close(); draw(); save().then(draw, () => {});
+    };
+  }
+
+  function folderBar(type) {
+    const all = paths(type), depth = folder ? folder.split("/").length : 0;
+    const kids = all.filter(p => inside(p, folder) && p.split("/").length === depth + 1);
+    const crumbs = ["Tất cả", ...(folder ? folder.split("/") : [])].map((n, i) => `<button class="link" data-h="dir" data-path="${esc(folder.split("/").slice(0, i).join("/"))}">${esc(n)}</button>`).join(" › ");
+    return `<div class="folderbar"><div class="row">${crumbs}</div>
+      <div class="row">${kids.map(p => `<button class="btn" data-h="dir" data-path="${esc(p)}">📁 ${esc(p.split("/").pop())} <small>${live(type).filter(r => inside(pathOf(r), p)).length}</small></button>`).join("")}<button class="btn" data-h="mkdir">+ Thư mục con</button></div>
+      <div class="row"><button class="btn" data-h="sheet" aria-pressed="${sheet}">${sheet ? "Xem dạng thẻ" : "Xem cả danh sách"}</button><button class="btn" data-h="import">Nhập TXT</button><button class="btn" data-h="export">Xuất TXT</button>
+      ${folder ? `<button class="btn" data-h="rendir">Đổi tên thư mục</button><button class="btn danger" data-h="rmdir">Xóa thư mục</button>` : ""}</div></div>`;
+  }
+
+  // toàn bộ nội dung thư mục trong một bảng, ghi chú chung ở cuối
+  function sheetView(type, list) {
+    const fields = ORDER[type].map(k => MODS[type].fields.find(f => f.key === k));
+    const groups = new Map();
+    [...list].sort((a, b) => pathOf(a).localeCompare(pathOf(b), "vi") || a.c - b.c).forEach(r => groups.set(pathOf(r), [...(groups.get(pathOf(r)) || []), r]));
+    const cell = (r, f) => {
+      const v = r.f[f.key] || "";
+      if (!v) return "<td></td>";
+      return `<td><button class="cell" data-h="copy" data-k="${f.key}" title="Bấm để copy">${f.type === "secret" && masked ? "••••••" : esc(v)}</button></td>`;
+    };
+    return `${list.some(r => r.f.password || r.f.emailpass) ? `<button class="link" data-h="mask">${masked ? "Hiện mật khẩu" : "Ẩn mật khẩu"}</button>` : ""}
+      ${[...groups].map(([dir, rows]) => `<h4>${esc(dir || "Chưa xếp thư mục")} (${rows.length})</h4><div class="tablewrap"><table class="sheet"><thead><tr>${fields.map(f => `<th>${f.label}</th>`).join("")}<th></th></tr></thead><tbody>${rows.map(r => `<tr data-id="${esc(r.id)}">${fields.map(f => cell(r, f)).join("")}<td><button class="link" data-h="edit">Sửa</button> <button class="link" data-h="del">Xóa</button></td></tr>`).join("")}</tbody></table></div>`).join("") || `<p class="empty">Chưa có gì. Bấm + Thêm hoặc Nhập TXT.</p>`}
+      <label class="field"><span>Ghi chú cuối trang (${esc(folder || "Tất cả")})</span><textarea id="dirnote" rows="4">${esc(folderRec(type, folder)?.f.note || "")}</textarea></label>
+      <button class="btn" data-h="savenote">Lưu ghi chú</button>`;
+  }
+
   // ---------- khóa ----------
   const root = () => $("#hub");
   function lock() {
-    key = null; salt = null; records = []; query = "";
+    key = null; salt = null; records = []; query = ""; folder = ""; sheet = false;
     const d = $("#hubdlg"); if (d.open) d.close(); d.innerHTML = "";
     if (shell) { shell = false; show(); }
   }
@@ -153,7 +312,7 @@
     if (!key) { if (!$("#unlock")) gateView(); return; }
     if (shell) return;
     shell = true;
-    const nav = [["dash", "Tổng quan"], ...Object.entries(MODS).map(([k, m]) => [k, m.label]), ["gen", "Tạo mật khẩu"], ["trash", "Thùng rác"], ["backup", "Sao lưu"]];
+    const nav = [["dash", "Tổng quan"], ...Object.entries(MODS).filter(([, m]) => !m.hidden).map(([k, m]) => [k, m.label]), ["gen", "Tạo mật khẩu"], ["trash", "Thùng rác"], ["backup", "Sao lưu"]];
     root().innerHTML = `<nav class="hubnav">${nav.map(([k, l]) => `<button data-view="${k}">${l}</button>`).join("")}<button data-h="lock">🔒 Khóa</button></nav>
       <div class="hubmain"><div class="bar"><input type="search" id="hq" placeholder="Tìm trong kho cá nhân" aria-label="Tìm trong kho cá nhân"><span class="hint" id="hubmsg" role="status"></span><button class="btn primary" data-h="new">+ Thêm</button></div><div id="hubbody"></div></div>`;
     $("#hq").value = query;
@@ -163,7 +322,7 @@
 
   function card(r) {
     const mod = MODS[r.type];
-    const rows = mod.fields.filter(f => f.key !== mod.title && r.f[f.key]).map(f => {
+    const rows = mod.fields.filter(f => f.key !== mod.title && f.type !== "folder" && r.f[f.key]).map(f => {
       const v = r.f[f.key];
       if (f.type === "secret") return `<div class="kv"><span>${f.label}</span><code data-secret>••••••••</code><button class="link" data-h="reveal" data-k="${f.key}">Hiện</button><button class="link" data-h="copy" data-k="${f.key}">Copy</button></div>`;
       if (f.type === "url") return `<div class="kv"><span>${f.label}</span>${safeUrl(v) ? `<a href="${esc(safeUrl(v))}" target="_blank" rel="noopener noreferrer">${esc(v)}</a>` : `<code>${esc(v)}</code>`}</div>`;
@@ -176,7 +335,7 @@
       }
       return `<div class="kv"><span>${f.label}</span><code>${esc(f.type === "number" && f.key !== "hours" ? money(+v) : v)}</code>${f.type === "copy" || f.type === "email" ? `<button class="link" data-h="copy" data-k="${f.key}">Copy</button>` : ""}</div>`;
     }).join("");
-    return `<article class="rec" data-id="${esc(r.id)}"><div class="row"><button class="link star" data-h="fav" aria-label="Yêu thích" aria-pressed="${!!r.fav}">${r.fav ? "★" : "☆"}</button><h3>${esc(titleOf(r))}</h3><span class="hint">${mod.label}</span></div>${rows}
+    return `<article class="rec" data-id="${esc(r.id)}"><div class="row"><button class="link star" data-h="fav" aria-label="Yêu thích" aria-pressed="${!!r.fav}">${r.fav ? "★" : "☆"}</button><h3>${esc(titleOf(r))}</h3><span class="hint">${esc(FOLDERED.includes(r.type) && pathOf(r) || mod.label)}</span></div>${rows}
       <div class="tags">${(r.tags || []).map(t => `<span>#${esc(t)}</span>`).join("")}</div>
       <div class="row end"><button class="btn" data-h="edit">Sửa</button><button class="btn danger" data-h="del">Xóa</button></div></article>`;
   }
@@ -200,7 +359,7 @@
     const dup = [...seen.values()].filter(x => x.length > 1);
     const recent = live().sort((a, b) => b.u - a.u).slice(0, 6);
     const line = (a, b) => `<li><span>${a}</span><em>${b}</em></li>`;
-    return `<div class="stats">${Object.entries(MODS).map(([k, m]) => `<button data-view="${k}"><b>${live(k).length}</b>${m.label}</button>`).join("")}</div>
+    return `<div class="stats">${Object.entries(MODS).filter(([, m]) => !m.hidden).map(([k, m]) => `<button data-view="${k}"><b>${live(k).length}</b>${m.label}</button>`).join("")}</div>
       <div class="panels">
         <section class="rec"><h3>Tháng này</h3><ul>${line("Thu", money(sum("Thu")))}${line("Chi", money(sum("Chi")))}${line("Số dư tất cả", money(all))}${line("Đăng ký mỗi tháng", money(monthly))}${line("Đăng ký mỗi năm", money(monthly * 12))}</ul></section>
         <section class="rec"><h3>Sắp đến hạn</h3><ul>${due.map(([d, k, r]) => line(`${esc(titleOf(r))} <small>${esc(k)}</small>`, `${d < today ? "Quá hạn " : ""}${d.split("-").reverse().join("/")}`)).join("") || "<li>Không có gì.</li>"}</ul></section>
@@ -217,15 +376,17 @@
     if (view === "gen" && !q) return generator(body);
     if (view === "backup" && !q) return backup(body);
     if (view === "trash" && !q) {
-      const gone = records.filter(r => r.del && !r.purged).sort((a, b) => b.del - a.del);
+      const gone = records.filter(r => r.del && !r.purged && !MODS[r.type]?.hidden).sort((a, b) => b.del - a.del);
       body.innerHTML = gone.map(r => `<article class="rec" data-id="${esc(r.id)}"><div class="row"><h3>${esc(titleOf(r))}</h3><span class="hint">${MODS[r.type].label}</span></div><div class="row end"><button class="btn" data-h="restore">Khôi phục</button><button class="btn danger" data-h="purge">Xóa vĩnh viễn</button></div></article>`).join("") || `<p class="empty">Thùng rác trống.</p>`;
       return;
     }
     if (view === "dash" && !q) { body.innerHTML = dashboard(); return; }
     // đang gõ ở trang tổng quan thì tìm trong mọi mục
-    const list = live(MODS[view] ? view : null).filter(r => MODS[r.type] && (!q || haystack(r).includes(q)))
+    const inFolders = FOLDERED.includes(view);
+    const list = live(MODS[view] ? view : null).filter(r => MODS[r.type] && (!q || haystack(r).includes(q)) && (!inFolders || inside(pathOf(r), folder)))
       .sort((a, b) => (b.fav ? 1 : 0) - (a.fav ? 1 : 0) || b.u - a.u);
-    body.innerHTML = `<div class="recs">${list.map(card).join("") || `<p class="empty">${q ? "Không tìm thấy." : "Chưa có gì. Bấm + Thêm."}</p>`}</div>`;
+    const cards = `<div class="recs">${list.map(card).join("") || `<p class="empty">${q ? "Không tìm thấy." : "Chưa có gì. Bấm + Thêm."}</p>`}</div>`;
+    body.innerHTML = inFolders ? folderBar(view) + (sheet ? sheetView(view, list) : cards) : cards;
   }
 
   function dialog(html) {
@@ -242,14 +403,15 @@
     });
   }
   function edit(type, record, preset = {}) {
-    const mod = MODS[type], v = record ? record.f : preset;
+    const mod = MODS[type], v = record ? { ...record.f, ...(FOLDERED.includes(type) ? { folder: pathOf(record) } : {}) } : preset;
     const input = f => {
       const val = esc(v[f.key] ?? ""), id = "f-" + f.key;
+      if (f.type === "folder") return `<input type="text" id="${id}" value="${val}" list="dirlist" autocomplete="off"><datalist id="dirlist">${paths(type).map(p => `<option value="${esc(p)}">`).join("")}</datalist>`;
       if (f.type === "area") return `<textarea id="${id}" rows="5">${val}</textarea>`;
       if (f.type === "select") return `<select id="${id}">${f.options.map(o => `<option ${o === v[f.key] ? "selected" : ""}>${o}</option>`).join("")}</select>`;
       if (f.type === "secret") return `<span class="row nowrap"><input type="password" id="${id}" value="${val}" autocomplete="new-password"><button type="button" class="btn" data-eye="${id}">Hiện</button></span>`;
       const t = { date: "date", number: "number" }[f.type] || "text";
-      return `<input type="${t}" id="${id}" value="${val}" ${t === "number" ? 'min="0" step="any"' : ""} ${f.type === "email" ? 'list="maillist"' : ""} ${f.key === mod.title ? "required" : ""} autocomplete="off">`;
+      return `<input type="${t}" id="${id}" value="${val}" ${t === "number" ? 'min="0" step="any"' : ""} ${f.type === "email" ? 'list="maillist"' : ""} ${f.key === mod.title && type !== "accounts" ? "required" : ""} autocomplete="off">`;
     };
     const d = dialog(`<form id="editor"><h3>${record ? "Sửa" : "Thêm"} ${mod.label.toLowerCase()}</h3>${mod.fields.map(f => `<label class="field"><span>${f.label}</span>${input(f)}</label>`).join("")}
       <label class="field"><span>Thẻ (cách nhau bằng dấu phẩy)</span><input type="text" id="f-tags" value="${esc((record?.tags || []).join(", "))}"></label>
@@ -261,6 +423,8 @@
       e.preventDefault();
       if (!key) return;
       const values = Object.fromEntries(mod.fields.map(f => [f.key, d.querySelector("#f-" + f.key).value]));
+      if (type === "accounts") values.name = values.name || values.username || values.email || "(không tên)";
+      if (values.folder !== undefined) values.folder = cleanPath(values.folder);
       const tags = d.querySelector("#f-tags").value.split(",").map(t => t.trim().replace(/^#/, "")).filter(Boolean);
       const old = record && records.find(r => r.id === record.id);
       if (old) Object.assign(old, { f: values, tags, u: Date.now() });
@@ -321,7 +485,7 @@
           if (pw === null) return;
           list = await unseal(data, await derive(pw, unb64(data.salt)));
         }
-        const ok = Array.isArray(list) && list.every(r => r && typeof r.id === "string" && MODS[r.type] && Number.isFinite(r.u) && (r.purged || (r.f && typeof r.f === "object")) && (!r.tags || Array.isArray(r.tags)));
+        const ok = Array.isArray(list) && list.every(r => r && typeof r.id === "string" && Object.hasOwn(MODS, r.type) && Number.isFinite(r.u) && (r.purged || (r.f && typeof r.f === "object")) && (!r.tags || Array.isArray(r.tags)));
         if (!ok) return say("File không đúng định dạng sao lưu", true);
         if (!await confirmBox("Khôi phục dữ liệu?", `File có ${list.filter(r => !r.purged).length} mục. Gộp vào kho hiện tại?`, "Khôi phục")) return;
         records = merge(records, list); await save(); say("Đã khôi phục");
@@ -334,13 +498,32 @@
   $("#hub").addEventListener("click", async e => {
     const el = e.target.closest("button,input[type=checkbox]"); if (!el) return;
     const act = el.dataset.h;
-    if (el.dataset.view) { view = el.dataset.view; query = ""; $("#hq").value = ""; $("#hubbody").innerHTML = ""; return draw(); }
+    if (el.dataset.view) { view = el.dataset.view; folder = ""; query = ""; $("#hq").value = ""; $("#hubbody").innerHTML = ""; return draw(); }
     if (act === "retry") return gateView();
     if (act === "lock") return lock();
     if (!key) return;
     const id = el.closest("[data-id]")?.dataset.id, r = records.find(x => x.id === id);
     const change = patch => { Object.assign(r, patch, { u: Date.now() }); draw(); save().then(draw, () => {}); };
-    if (act === "new") edit(view);
+    if (act === "new") edit(view, null, FOLDERED.includes(view) ? { folder } : {});
+    else if (act === "dir") { folder = el.dataset.path; draw(); }
+    else if (act === "mkdir") folderForm(view, false);
+    else if (act === "rendir") folderForm(view, true);
+    else if (act === "rmdir") {
+      if (live(view).some(x => inside(pathOf(x), folder))) return say("Thư mục còn mục bên trong. Xóa hoặc chuyển các mục trước.", true);
+      if (!await confirmBox("Xóa thư mục?", folder, "Xóa") || !key) return;
+      live("folders").filter(x => x.f.kind === view && inside(x.f.path, folder)).forEach(x => Object.assign(x, { purged: 1, f: {}, u: Date.now() }));
+      folder = folder.split("/").slice(0, -1).join("/"); draw(); save().then(draw, () => {});
+    }
+    else if (act === "sheet") { sheet = !sheet; draw(); }
+    else if (act === "mask") { masked = !masked; draw(); }
+    else if (act === "import") importBox(view);
+    else if (act === "export") {
+      if (!live(view).some(x => inside(pathOf(x), folder))) return say("Không có gì để xuất", true);
+      const type = view, dir = folder;
+      if (await confirmBox("Xuất file TXT?", "File không mã hóa, ai mở cũng đọc được mật khẩu. Đừng gửi cho người khác hay đưa lên GitHub.", "Xuất") && key)
+        download(`${type === "accounts" ? "tai-khoan" : "email"}${dir ? "-" + fold(dir).replace(/[^a-z0-9]+/g, "-") : ""}-${ymd(new Date())}.txt`, toText(type, dir));
+    }
+    else if (act === "savenote") { setFolder(view, folder, $("#dirnote").value); save().catch(() => {}); }
     else if (act === "gcopy") copy(el.parentNode.querySelector("code").textContent);
     else if (act === "gsave") edit("accounts", null, { password: el.parentNode.querySelector("code").textContent });
     else if (act === "exportenc") download(`bzinh-sao-luu-${ymd(new Date())}.bzinh`, await seal(records));
@@ -364,7 +547,7 @@
 
   // mở lại tab: lấy thay đổi từ máy khác
   async function refresh() {
-    if (!key || $("#hubdlg").open) return;
+    if (!key || $("#hubdlg").open || document.activeElement?.id === "dirnote") return;
     const before = JSON.stringify(records.map(r => [r.id, r.u]));
     try { await chain; await sync(); if (before !== JSON.stringify(records.map(r => [r.id, r.u]))) draw(); } catch (e) { say(e.message, true); }
   }
